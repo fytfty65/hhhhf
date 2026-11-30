@@ -21,7 +21,7 @@ assert_runtime_ready()
 
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import JSONResponse, Response  # noqa: E402
-from api import conflict, agent, carbon_service, operations, evaluation  # noqa: E402
+from api import conflict, agent, carbon_service, operations, evaluation, transport_prices  # noqa: E402
 from api.agent import planning_bandit  # noqa: E402
 from core.observability import ObservabilityMiddleware, METRICS  # P3 可观测性  # noqa: E402
 from core.cache_registry import cache_metrics  # 缓存命中率/容量/TTL 快照  # noqa: E402
@@ -121,6 +121,7 @@ app.include_router(agent.router, prefix="/api/v1", tags=["Agent Negotiation"])  
 app.include_router(carbon_service.router, prefix="/api/v1", tags=["Carbon Footprint"])  # P5 碳足迹评估
 app.include_router(operations.router, prefix="/api/v1", tags=["Trip Operations"])
 app.include_router(evaluation.router, prefix="/api/v1", tags=["Evaluation Observability"])
+app.include_router(transport_prices.router, prefix="/api/v1", tags=["Transport Price Search"])
 
 if __name__ == "__main__":
     import uvicorn
