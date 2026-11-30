@@ -59,6 +59,29 @@ def vision_model(override: Optional[str] = None) -> str:
     return str(os.getenv("LLM_VISION_MODEL") or DEFAULT_VISION_MODEL).strip() or DEFAULT_VISION_MODEL
 
 
+def vision_base_url(override: Optional[str] = None) -> str:
+    """视觉端点：显式传入 > LLM_VISION_BASE_URL > 文本端点。
+
+    文本与视觉常常来自不同供应商（例如文本走 A、读图走 B），所以允许单独配置；
+    没配就沿用文本端点，保持旧部署零改动。
+    """
+    if override and str(override).strip():
+        return str(override).strip()
+    dedicated = str(os.getenv("LLM_VISION_BASE_URL") or "").strip()
+    return dedicated or base_url()
+
+
+def vision_api_key(override: Optional[str] = None) -> str:
+    """视觉密钥：显式传入 > LLM_VISION_API_KEY > 文本密钥。
+
+    未单独配置时回退到 LLM_API_KEY，避免"只填了一个 key"的历史配置失效。
+    """
+    if override and str(override).strip():
+        return str(override).strip()
+    dedicated = str(os.getenv("LLM_VISION_API_KEY") or "").strip()
+    return dedicated or api_key()
+
+
 def temperature(default: float = DEFAULT_TEMPERATURE) -> float:
     raw = str(os.getenv("LLM_TEMPERATURE") or "").strip()
     if not raw:

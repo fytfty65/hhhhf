@@ -18,12 +18,26 @@ from core.llm_config import (  # noqa: E402
     max_tokens,
     model_name,
     temperature,
+    vision_api_key,
+    vision_base_url,
 )
 
 
 class TestSingleSourceOfTruth(unittest.TestCase):
     def setUp(self):
-        self.saved = {key: os.environ.get(key) for key in ("LLM_MODEL_NAME", "LLM_TEMPERATURE", "LLM_MAX_TOKENS", "LLM_MAX_TOKENS_LONG")}
+        self.saved = {
+            key: os.environ.get(key)
+            for key in (
+                "LLM_MODEL_NAME",
+                "LLM_TEMPERATURE",
+                "LLM_MAX_TOKENS",
+                "LLM_MAX_TOKENS_LONG",
+                "LLM_BASE_URL",
+                "LLM_API_KEY",
+                "LLM_VISION_BASE_URL",
+                "LLM_VISION_API_KEY",
+            )
+        }
         for key in self.saved:
             os.environ.pop(key, None)
 
@@ -52,6 +66,28 @@ class TestSingleSourceOfTruth(unittest.TestCase):
         os.environ["LLM_MAX_TOKENS"] = "-5"
         self.assertEqual(temperature(), DEFAULT_TEMPERATURE)
         self.assertEqual(max_tokens(), DEFAULT_MAX_TOKENS)
+
+    def test_vision_credentials_fall_back_to_text_then_allow_own_provider(self):
+        """视觉可以独立于文本供应商，但没单独配置时必须沿用文本配置（旧部署零改动）。"""
+        os.environ["LLM_BASE_URL"] = "https://text.example/v1"
+        os.environ["LLM_API_KEY"] = "text-key"
+        self.assertEqual(vision_base_url(), "https://text.example/v1")
+        self.assertEqual(vision_api_key(), "text-key")
+
+        os.environ["LLM_VISION_BASE_URL"] = "https://vision.example/v1"
+        os.environ["LLM_VISION_API_KEY"] = "vision-key"
+        self.assertEqual(vision_base_url(), "https://vision.example/v1")
+        self.assertEqual(vision_api_key(), "vision-key")
+
+        # 空白值等同未配置，不能把空串当成显式端点
+        os.environ["LLM_VISION_BASE_URL"] = "   "
+        os.environ["LLM_VISION_API_KEY"] = "   "
+        self.assertEqual(vision_base_url(), "https://text.example/v1")
+        self.assertEqual(vision_api_key(), "text-key")
+
+        # 显式入参优先级最高
+        self.assertEqual(vision_base_url("https://override/v1"), "https://override/v1")
+        self.assertEqual(vision_api_key("override-key"), "override-key")
 
     def test_api_modules_no_longer_hardcode_their_own_defaults(self):
         """契约：两个 api 模块都不许再写自己的兜底值（导入它们会顺带构造 LLM 客户端，

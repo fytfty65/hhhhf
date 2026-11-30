@@ -185,7 +185,7 @@ async def recognize_route_text(
     if client is None:
         client = _default_client()
     if client is None:
-        raise OcrUnavailable("vision_not_configured", "服务端未配置视觉模型（缺少 LLM_API_KEY），请改用粘贴文字")
+        raise OcrUnavailable("vision_not_configured", "服务端未配置视觉模型（缺少 LLM_VISION_API_KEY / LLM_API_KEY），请改用粘贴文字")
 
     started = time.monotonic()
     try:
@@ -246,16 +246,20 @@ async def recognize_route_text(
 
 
 def _default_client() -> Any:
-    """按 core/llm_config 的单一来源构造客户端；没有 key 就返回 None（由调用方如实报错）。"""
+    """按 core/llm_config 的单一来源构造视觉客户端；没有 key 就返回 None（由调用方如实报错）。
 
-    from core.llm_config import api_key, base_url
+    视觉允许独立端点/密钥（LLM_VISION_BASE_URL / LLM_VISION_API_KEY），
+    未配置时回退到文本配置。
+    """
 
-    key = api_key()
+    from core.llm_config import vision_api_key, vision_base_url
+
+    key = vision_api_key()
     if not key:
         return None
     try:
         from openai import AsyncOpenAI
 
-        return AsyncOpenAI(api_key=key, base_url=base_url(), timeout=120.0)
+        return AsyncOpenAI(api_key=key, base_url=vision_base_url(), timeout=120.0)
     except Exception:
         return None
