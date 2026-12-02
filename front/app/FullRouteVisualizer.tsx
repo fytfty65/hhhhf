@@ -16,19 +16,12 @@ import {
 import {
   parseCostNumber,
   useRadarTheme,
-  radarBackground,
   radarSharedCss,
 } from './lib/radarTheme';
 import TripMacroDashboard from './components/TripMacroDashboard';
 import InteractiveAmapComponent, { RoutePoint, SafetyInfo } from './InteractiveAmapComponent';
 
-function routeDay(point: any): number {
-  const structured = Number(point?.day);
-  if (Number.isFinite(structured) && structured > 0) return structured;
-  const text = `${point?.time || ''} ${point?.desc || ''}`;
-  const match = text.match(/Day\s*(\d+)/i);
-  return match ? Number(match[1]) : 1;
-}
+import { routeDay } from './lib/tripOverview';
 
 // 👑 智能实景图片渲染组件：HTTPS 统一 + Referer 防盗链绕过 + 精美渐变兜底卡片（永不灰色占位）
 export function RealPoiImage({ photoUrl, poiName, className = '', type }: { photoUrl?: string; poiName: string; className?: string; type?: string }) {
@@ -131,6 +124,10 @@ interface FullRouteVisualizerProps {
   onSelectPlanVariant?: (id: string) => void;
   /** 普通模式：只保留地图本身，收起“方案取舍”等专业裁决入口 */
   simpleMode?: boolean;
+  onOverviewNotificationHost?: (host: HTMLDivElement | null) => void;
+  onOverviewChange?: (open: boolean) => void;
+  overviewDismissSignal?: number;
+  onOverviewPoiSelect?: (index: number) => void;
 }
 
 export default function FullRouteVisualizer({
@@ -153,11 +150,20 @@ export default function FullRouteVisualizer({
   optimizationAudit,
   onSelectPlanVariant,
   simpleMode = false,
+  onOverviewNotificationHost,
+  onOverviewChange,
+  overviewDismissSignal,
+  onOverviewPoiSelect,
 }: FullRouteVisualizerProps) {
   const mode = useRadarTheme();
 
   // 控制 2D 地图 (MICRO) 与 行程数据看板 (MACRO)
   const [viewState, setViewState] = useState<'MACRO' | 'MICRO'>('MICRO');
+  useEffect(() => { setViewState('MICRO'); }, [overviewDismissSignal]);
+  useEffect(() => {
+    onOverviewChange?.(viewState === 'MACRO');
+    return () => onOverviewChange?.(false);
+  }, [viewState, onOverviewChange]);
   const [windowReady, setWindowReady] = useState(false);
   const [showArbitrationModal, setShowArbitrationModal] = useState(false);
   const [activeArbitrationTab, setActiveArbitrationTab] = useState<'replacement' | 'original'>('replacement');
@@ -188,6 +194,21 @@ export default function FullRouteVisualizer({
   // 传给 MACRO 看板，导致五天行程只显示一个 Day、累计图只有一个点、节点
   // 成本分布也与完整方案脱节；地图 MICRO 仍然只展示当前天。
   const dashboardRoutes = allRoutes.length > 0 ? allRoutes : routes;
+  const selectDashboardNode = (index: number) => {
+    const target = dashboardRoutes[index];
+    if (!target) return;
+    if (onOverviewPoiSelect) {
+      onOverviewPoiSelect(index);
+    } else {
+      const localIndex = routes.findIndex(item => item === target || (item.name === target.name && routeDay(item) === routeDay(target)));
+      if (localIndex >= 0) onPoiSelect(localIndex);
+    }
+    setReturnDashboardNode(index);
+    setViewState('MICRO');
+  };
+  useEffect(() => {
+    if (timelineDays.length && !timelineDays.includes(timelineDay)) setTimelineDay(timelineDays[0]);
+  }, [timelineDays, timelineDay]);
 
   // 👑 方案级裁决对比数据：保留方案 / 淘汰方案 / 淘汰原因 / 替代方案
   const styleLabel = (style?: string) =>
@@ -280,6 +301,7 @@ export default function FullRouteVisualizer({
       {/* 主地图视图 */}
       <div className="relative flex-1 h-full w-full">
         <InteractiveAmapComponent 
+          targetCityInfo={targetCityInfo}
           phase={phase}
           selectedPoiIndex={selectedPoiIndex}
           onPoiSelect={onPoiSelect}
@@ -345,8 +367,8 @@ export default function FullRouteVisualizer({
           <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-50 pointer-events-auto">
             <div className="group relative flex items-center gap-1.5 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-orange-500/40 shadow-2xl pl-1.5 pr-1 py-1.5">
               <button
-                onClick={() => onPoiSelect(returnDashboardNode)}
-                title={`定位节点：${routes[returnDashboardNode]?.name || '—'}`}
+                onClick={() => selectDashboardNode(returnDashboardNode)}
+                title={`定位节点：${dashboardRoutes[returnDashboardNode]?.name || '—'}`}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-orange-300 hover:bg-orange-500/10 text-xs font-bold transition-all cursor-pointer"
               >
                 <MapPin className="w-3.5 h-3.5" />
@@ -369,7 +391,7 @@ export default function FullRouteVisualizer({
               {/* 悬停提示：原节点信息 */}
               <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-200 whitespace-nowrap">
                 <div className="bg-slate-900/95 border border-orange-500/30 text-white rounded-xl px-3 py-2 text-xs shadow-xl">
-                  已定位节点 <span className="text-orange-300 font-bold">#{returnDashboardNode + 1} {routes[returnDashboardNode]?.name || '—'}</span>
+                  已定位节点 <span className="text-orange-300 font-bold">#{returnDashboardNode + 1} {dashboardRoutes[returnDashboardNode]?.name || '—'}</span>
                 </div>
               </div>
             </div>
@@ -646,88 +668,29 @@ export default function FullRouteVisualizer({
           )}
         </AnimatePresence>
 
-        {/* 全屏 行程数据看板 View */}
-        <AnimatePresence>
-          {viewState === 'MACRO' && (
-            <motion.div 
-              key="macro-view-dashboard"
-              initial={{ opacity: 0 }} 
-              animate={{ opacity: 1 }} 
-              exit={{ opacity: 0, scale: 1.2 }}
-              transition={{ duration: 0.5 }}
-              className="absolute inset-0 w-full h-full z-20 overflow-hidden"
-              style={{ background: radarBackground(mode) }}
-            >
-              {/* 轻量背景：保持层次，但不再使用星空、扫描线和网格装饰。 */}
-              <div
-                className="absolute inset-0 pointer-events-none"
-                style={{
-                  background: mode === 'dark'
-                    ? 'linear-gradient(180deg, rgba(15,23,42,0.32), transparent 42%), radial-gradient(ellipse 75% 50% at 18% 0%, rgba(56,189,248,0.08), transparent 70%)'
-                    : 'linear-gradient(180deg, rgba(255,255,255,0.7), transparent 42%), radial-gradient(ellipse 75% 50% at 18% 0%, rgba(2,132,199,0.08), transparent 70%)',
-                }}
-              />
-
-              {/* 顶部HUD */}
-              <div className="absolute top-0 left-0 right-0 z-50 px-6 py-4 flex items-center justify-between pointer-events-none">
-                <div className="flex items-center gap-4 pointer-events-auto">
-                  <div className="relative">
-                    <div className="w-10 h-10 rounded-xl bg-orange-600/10 border border-orange-600/30 flex items-center justify-center">
-                      <BarChart3 className="w-5 h-5 text-orange-700 dark:text-orange-400" />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-slate-900 dark:text-white font-bold text-xl tracking-tight">行程总览</h2>
-                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full border border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-slate-300 bg-white/60 dark:bg-white/5">
-                        {cityName}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-4 mt-0.5">
-                      <p className="text-[11px] text-slate-700 dark:text-slate-300">
-                        {dashboardRoutes.length} 个行程节点 <span className="text-slate-500">·</span> Day {timelineDay} 已计价 <span className="text-amber-600 dark:text-amber-300">¥{dayTotal || '—'}</span>
-                      </p>
-                      <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${hasOverrun ? 'bg-rose-500/10 text-rose-500' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}`}>
-                        {hasOverrun ? '超支预警' : dailyBudget > 0 ? '预算健康' : '未设预算'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                {/* 右上角动作区由 visualizer-action-dock（z-50）承担。这里原本还有一排
-                    「裁决看板 / 2D地图」按钮，与 dock 的「方案取舍 / 返回地图」功能完全重复，
-                    且被 dock 压住根本点不到（点它会被 dock 的「返回地图」拦截）——
-                    属于点不动的死按钮，已删除。 */}
-              </div>
-
-              {/* 行程数据看板 */}
-              <TripMacroDashboard
-                mode={mode}
-                timelineDay={timelineDay}
-                timelineDays={timelineDays}
-                routes={dashboardRoutes}
-                dayTotal={dayTotal}
-                dailyBudget={dailyBudget}
-                memberCount={memberCount}
-                avgCost={avgCost}
-                overrun={overrun}
-                hasOverrun={hasOverrun}
-                costSortedNodes={costSortedNodes}
-                maxNodeCost={maxNodeCost}
-                dailyForecast={dailyForecast}
-                onDayChange={setTimelineDay}
-                onPoiSelect={(idx: number) => {
-                  const target = dashboardRoutes[idx];
-                  const localIndex = target
-                    ? routes.findIndex((item: any) => item.name === target.name && routeDay(item) === routeDay(target))
-                    : -1;
-                  onPoiSelect(localIndex >= 0 ? localIndex : 0);
-                  setReturnDashboardNode(idx);
-                  setViewState('MICRO');
-                }}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {viewState === 'MACRO' && (
+          <TripMacroDashboard
+            cityName={cityName}
+            timelineDay={timelineDay}
+            timelineDays={timelineDays}
+            routes={dashboardRoutes}
+            dayTotal={dayTotal}
+            dailyBudget={dailyBudget}
+            memberCount={memberCount}
+            avgCost={avgCost}
+            overrun={overrun}
+            hasOverrun={hasOverrun}
+            costSortedNodes={costSortedNodes}
+            maxNodeCost={maxNodeCost}
+            dailyForecast={dailyForecast}
+            onDayChange={setTimelineDay}
+            onPoiSelect={selectDashboardNode}
+            onClose={() => setViewState('MICRO')}
+            onExit={onExit}
+            onArbitration={simpleMode ? undefined : () => { setViewState('MICRO'); setShowArbitrationModal(true); }}
+            onNotificationHost={onOverviewNotificationHost}
+          />
+        )}
       </div>
 
       {/* 全局动画样式（统一共享动画与滚动条 CSS） */}

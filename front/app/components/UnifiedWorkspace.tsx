@@ -291,6 +291,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   
   const [selectedPoiIndex, setSelectedPoiIndex] = useState<number | null>(0);
   const [activeDayIndex, setActiveDayIndex] = useState<number>(0);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [overviewDismissSignal, setOverviewDismissSignal] = useState(0);
+  const [overviewNotificationHost, setOverviewNotificationHost] = useState<HTMLDivElement | null>(null);
 
   const [userIntent, setUserIntent] = useState(initialIntent || (initialDestination ? `去${initialDestination}玩3天` : ''));
   // 规划结果与行程执行状态收敛到独立 Store（见 app/lib/stores）。
@@ -2833,6 +2836,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
 
       {/* 旅中风险推送中心：工作区级浮层，不随地图折叠而消失（只要地图能收起，风险按钮就不能一起消失） */}
       <RiskPushCenter
+        portalHost={overviewNotificationHost}
         city={targetCityInfo?.name || ''}
         coordinate={targetCityInfo?.lnglat}
         safetyInfo={safetyInfo}
@@ -2841,8 +2845,12 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         userId={currentUser?.id}
         roomCode={roomCode}
         routeNodes={dynamicRoutes.map((node) => node.name).filter(Boolean)}
-        onOpenExecution={phase === 'decision' ? () => setWorkspaceLayer('execution') : undefined}
+        onOpenExecution={phase === 'decision' ? () => {
+          setOverviewDismissSignal(value => value + 1);
+          setWorkspaceLayer('execution');
+        } : undefined}
         onRequestReplan={(item) => {
+          setOverviewDismissSignal(value => value + 1);
           // 提醒里没有可直接确认的提案时，唯一诚实的动作是"带着这条风险回到需求页"：
           // 由用户自己确认后再生成，前端不替用户改方案，也不编造受影响节点。
           const affected = item.affectedNodes && item.affectedNodes.length > 0
@@ -2853,6 +2861,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
           setIntentsReady(false);
         }}
         onReplan={(proposal) => {
+          setOverviewDismissSignal(value => value + 1);
           void (async () => {
             const signals = Array.isArray(proposal?.changed_signals) ? proposal.changed_signals : [];
             let actionText = '仅对受影响节点执行最小修改重规划';
@@ -2922,6 +2931,18 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         ) : (
           <>
         <FullRouteVisualizer 
+          overviewDismissSignal={overviewDismissSignal}
+          onOverviewChange={setOverviewOpen}
+          onOverviewNotificationHost={setOverviewNotificationHost}
+          onOverviewPoiSelect={(index) => {
+            const node = dynamicRoutes[index];
+            if (!node) return;
+            const day = Number(node.day) || 1;
+            const dayIndex = totalDays.indexOf(day);
+            if (dayIndex >= 0) setActiveDayIndex(dayIndex);
+            const dayNodes = dynamicRoutes.filter(item => (Number(item.day) || 1) === day);
+            setSelectedPoiIndex(dayNodes.indexOf(node));
+          }}
           phase={phase}
           routes={currentDayRoutes}
           allRoutes={dynamicRoutes}
@@ -2945,7 +2966,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         />
 
         {/* 碳足迹与绿色交通评估（P5）：属于创新能力，只在专业模式里出现，不进普通用户的默认路径 */}
-        {experienceMode === 'pro' && (
+        {experienceMode === 'pro' && !overviewOpen && (
           <CarbonFootprintPanel routes={dynamicRoutes} travelDetails={travelDetails} />
         )}
 
@@ -2962,7 +2983,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
 
         <div className="absolute bottom-6 left-0 w-full z-30 pointer-events-none">
           <AnimatePresence>
-            {phase === 'decision' && (
+            {phase === 'decision' && !overviewOpen && (
               <motion.div key="bottom-carousel-wrapper" initial={{ y: 120, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 120, opacity: 0 }} className="pointer-events-auto flex flex-col items-center">
                 <BottomMapCarousel selectedIndex={selectedPoiIndex} onSelect={setSelectedPoiIndex} routes={currentDayRoutes} />
               </motion.div>

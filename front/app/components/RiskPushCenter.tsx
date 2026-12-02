@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
@@ -88,6 +89,7 @@ export interface RiskInboxHandle {
 }
 
 interface RiskPushCenterProps {
+  portalHost?: HTMLElement | null;
   city?: string;
   coordinate?: [number, number] | null;
   safetyInfo?: any;
@@ -143,6 +145,7 @@ function relativeTime(ts: number) {
 }
 
 export default function RiskPushCenter({
+  portalHost,
   city,
   coordinate,
   safetyInfo,
@@ -519,12 +522,12 @@ export default function RiskPushCenter({
 
   const activeRisk = items.some((i) => !snoozedIds.has(i.id) && (i.severity === 'HIGH' || i.severity === 'MEDIUM'));
 
-  return (
+  const content = (
     <>
       {/* 悬浮推送按钮 */}
-      <div className="absolute bottom-24 right-6 z-40 flex items-center gap-3">
+      <div className={portalHost ? 'risk-overview-trigger' : 'absolute bottom-24 right-6 z-40 flex items-center gap-3'}>
         <AnimatePresence>
-          {unread > 0 && !open && (
+          {unread > 0 && !open && !portalHost && (
             <motion.div
               key="latest-bubble"
               initial={{ opacity: 0, x: 12, scale: 0.9 }}
@@ -550,6 +553,8 @@ export default function RiskPushCenter({
 
         <motion.button
           data-testid="risk-push-toggle"
+          aria-label="旅中风险推送中心"
+          aria-expanded={open}
           onClick={() => {
             const nextOpen = !open;
             setOpen(nextOpen);
@@ -566,7 +571,7 @@ export default function RiskPushCenter({
           }`}
           title="旅中风险推送中心"
         >
-          {activeRisk && <span className="absolute inset-0 rounded-2xl bg-rose-500/40 animate-ping opacity-30" />}
+          {activeRisk && !portalHost && <span className="absolute inset-0 rounded-2xl bg-rose-500/40 animate-ping opacity-30" />}
           {activeRisk ? <BellRing className="w-5 h-5 relative" /> : <Bell className="w-5 h-5 relative" />}
           {unread > 0 && (
             <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-white">
@@ -586,7 +591,7 @@ export default function RiskPushCenter({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={{ type: 'spring', damping: 24 }}
-            className="absolute bottom-44 right-6 z-40 w-[340px] max-w-[calc(100vw-48px)] bg-white/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col"
+            className={`${portalHost ? 'risk-overview-panel' : 'absolute bottom-44 right-6 z-40'} w-[340px] max-w-[calc(100vw-48px)] bg-white/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col`}
           >
             {/* 头部 */}
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
@@ -629,6 +634,7 @@ export default function RiskPushCenter({
                 {userId && <button type="button" onClick={() => void togglePush()} disabled={pushBusy || pushState === 'unsupported' || pushState === 'disabled'} className={`rounded-lg px-2 py-1 text-[10px] font-bold ${pushState === 'subscribed' ? 'text-emerald-700 hover:bg-emerald-50' : 'text-slate-500 hover:bg-slate-100'} disabled:cursor-not-allowed disabled:opacity-50`} title={pushState === 'subscribed' ? '关闭浏览器通知' : '开启浏览器通知'}>{pushBusy ? '处理中…' : pushState === 'subscribed' ? '浏览器通知已开' : pushState === 'permission-denied' ? '权限已拒绝' : pushState === 'disabled' ? '站内通知' : '开启浏览器通知'}</button>}
                 <button
                   onClick={() => setOpen(false)}
+                  aria-label="关闭风险推送中心"
                   className="p-1.5 hover:bg-slate-200 rounded-lg text-slate-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -765,4 +771,5 @@ export default function RiskPushCenter({
       </AnimatePresence>
     </>
   );
+  return portalHost ? createPortal(content, portalHost) : content;
 }

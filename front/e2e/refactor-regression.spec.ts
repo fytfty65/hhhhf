@@ -746,16 +746,16 @@ test.describe('refactor regression', () => {
 
     // 多日看板：切到行程数据看板，两天行程必须都落在时间轴上
     await page.getByTestId('workspace-layer-plan').click();
-    await page.getByRole('button', { name: '行程数据看板' }).click();
+    await page.getByRole('button', { name: '切换到行程数据看板' }).click();
     await expect(page.getByText('行程总览')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('每日白天节点')).toBeVisible();
-    await expect(page.getByText(/D1:\d+ · D2:\d+/).first()).toBeVisible();
+    const tripDashboard = page.getByRole('dialog', { name: '行程总览' });
+    await expect(tripDashboard.getByRole('button', { name: /D1 · \d+/ })).toBeVisible();
+    await expect(tripDashboard.getByRole('button', { name: /D2 · \d+/ })).toBeVisible();
 
     // 方案取舍板（旧称「博弈裁决看板」，重构后拆成三段人话）：当前方案 / 替代方案 / 为什么没选其他方案。
-    // 真实可点入口是右上角动作条（visualizer-action-dock）上的「方案取舍」；页面上还有一处同名入口
-    // （协作记录区），所以这里按容器限定，避免 strict mode 撞名。
-    // 看板里那个旧的「裁决看板」按钮被动作条压住点不到，已作为死按钮从 FullRouteVisualizer 删除。
-    await page.locator('.visualizer-action-dock').getByRole('button', { name: '方案取舍' }).click();
+    // 总览独立显示，使用它的顶栏入口返回地图并展开方案取舍。
+    await tripDashboard.getByRole('button', { name: '方案取舍' }).click();
     const board = page.getByTestId('plan-arbitration-board');
     await expect(board).toBeVisible({ timeout: 10_000 });
     await expect(board.getByText('当前方案', { exact: true })).toBeVisible();

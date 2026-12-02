@@ -138,11 +138,11 @@ async function reachDecision(page: Page) {
   await page.getByTestId('join-room-submit').click();
   await expect(page.getByTestId('room-code')).not.toBeEmpty();
   await page.getByTestId('begin-plan').click();
-  await expect(page.getByText('查看规划方案')).toBeVisible({ timeout: 10_000 });
-  await page.getByText('查看规划方案').click();
+  await expect(page.getByRole('button', { name: '查看规划方案', exact: true })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: '查看规划方案', exact: true }).click();
   await expect(page.getByText('你的个性化旅行诉求')).toBeVisible({ timeout: 20_000 });
   await page.locator('textarea').first().fill('去西安 2 天，想看博物馆和吃小吃');
-  await page.getByText('生成行程方案').click();
+  await page.getByRole('button', { name: '生成行程方案', exact: true }).click();
   await expect(page.getByTestId('workspace-layer-execution')).toBeVisible({ timeout: 20_000 });
 }
 
@@ -154,6 +154,12 @@ test.describe('旅中风险通知 · 可执行动作', () => {
     await expect(page.getByTestId('begin-plan')).toBeVisible({ timeout: 20_000 });
     await reachDecision(page);
 
+    // 顶栏通知仍能进入执行页；不能让总览遮住跳转后的内容。
+    await page.getByTestId('workspace-layer-plan').click();
+    await page.getByRole('button', { name: '平衡', exact: true }).click();
+    await page.getByRole('button', { name: '切换到行程数据看板' }).click();
+    const overview = page.getByRole('dialog', { name: '行程总览' });
+    await expect(overview).toBeVisible();
     await page.getByTestId('risk-push-toggle').click();
     const panel = page.getByTestId('risk-push-panel');
     await expect(panel).toBeVisible();
@@ -178,6 +184,7 @@ test.describe('旅中风险通知 · 可执行动作', () => {
 
     // 「查看受影响的安排」把用户带到旅中执行层，而不是只关掉弹窗
     await replanItem.getByTestId('risk-action-view-execution').click();
+    await expect(overview).toBeHidden();
     await expect(panel).toHaveCount(0);
     await expect(page.getByTestId('execution-scope')).toBeVisible();
 

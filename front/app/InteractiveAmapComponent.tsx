@@ -69,6 +69,10 @@ const WorldSafetyGlobe = dynamic(() => import('./components/WorldSafetyGlobe'), 
 });
 
 export interface RoutePoint {
+  day?: number;
+  is_hotel?: boolean;
+  type?: string;
+  rating?: string | number;
   name: string;
   lnglat: [number, number];
   color: string;
@@ -111,6 +115,7 @@ export interface SafetyInfo {
 }
 
 interface MapProps {
+  targetCityInfo?: { name: string; lnglat: [number, number] };
   phase: 'drafting' | 'deduction' | 'decision';
   selectedPoiIndex: number | null;
   onPoiSelect: (index: number) => void;
@@ -127,6 +132,7 @@ interface MapProps {
 }
 
 export default function InteractiveAmapComponent({
+  targetCityInfo,
   phase,
   selectedPoiIndex,
   onPoiSelect,
@@ -726,8 +732,8 @@ export default function InteractiveAmapComponent({
 
   const activeAlertCount = safetyInfo?.active_alerts?.length || 0;
   const isHighRisk = safetyInfo?.risk_level === 'HIGH';
-  const targetCityName = safetyInfo?.city || (renderRoute.length > 0 ? '目标目的地' : '未定位目的地');
-  const cityCoords: [number, number] = renderRoute.length > 0 ? renderRoute[0].lnglat : [104.0665, 30.5722];
+  const targetCityName = safetyInfo?.city || targetCityInfo?.name || (renderRoute.length > 0 ? '目标目的地' : '未定位目的地');
+  const cityCoords = targetCityInfo?.lnglat ?? renderRoute[0]?.lnglat;
   // 👑 实时气象与路况摘要：从 SSE 真实数据派生，传入 3D 雷达而非使用写死占位
   const weatherCondition = weatherInfo?.condition ? String(weatherInfo.condition) : '实时气象获取中';
   const trafficSummary = (trafficInfo?.description || trafficInfo?.advice)
