@@ -59,8 +59,12 @@
 .journey-lobby-sheet > footer { background: var(--paper-hover); }
 .journey-ui .spatial-panel { border-radius: 16px; box-shadow: 0 3px 16px #193b2507; border-color: var(--line); background: var(--paper-raised); }
 .journey-ui .surface-raised { background: var(--paper-card); border-color: var(--line); box-shadow: none; }
-.journey-ui .btn-cta-3d { background: var(--accent); color: #fffdf3; border: 1px solid var(--accent); box-shadow: 0 4px 12px #24442f18; text-shadow: none; }
+.journey-ui .btn-cta-3d,
+.dark .journey-ui .btn-cta-3d { --cta-base: transparent; background: var(--accent); color: #fffdf3; border: 1px solid var(--accent); box-shadow: 0 4px 12px #24442f18; text-shadow: none; }
 .journey-ui .btn-cta-3d:hover { filter: brightness(1.1); }
+.journey-ui .btn-cta-3d:hover:not(:disabled) { box-shadow: 0 6px 18px #24442f2e; }
+.journey-ui .btn-cta-3d:active:not(:disabled) { box-shadow: 0 2px 8px #24442f1f; }
+.journey-ui .btn-cta-3d:disabled { box-shadow: 0 4px 12px #24442f14; }
 .journey-ui .stepper-key { box-shadow: none; min-width: 36px; min-height: 36px; }
 .journey-lobby h2,.journey-workspace-header h2,.profile-page h1,.community-page h1,.journey-waiting h1 { font-family: 'Songti SC','STSong',SimSun,serif; font-weight: 500; letter-spacing: -.025em; line-height: 1.4; }
 .journey-ui .journey-workspace { background: var(--paper); }
