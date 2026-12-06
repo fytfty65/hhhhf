@@ -52,7 +52,7 @@ export default function ThemeToggle() {
       onClick={toggle}
       aria-label={isDark ? '切换到亮色模式' : '切换到暗色模式'}
       title={isDark ? '切换到亮色模式' : '切换到暗色模式'}
-      className="fixed bottom-4 left-4 z-[9999] flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white/80 shadow-lg backdrop-blur transition-colors hover:border-orange-300 dark:border-slate-700 dark:bg-slate-800 sm:bottom-5 sm:left-5 sm:h-11 sm:w-11"
+      className="app-theme-toggle fixed bottom-4 left-4 z-[9999] flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white/80 shadow-lg backdrop-blur transition-colors hover:border-orange-300 dark:border-slate-700 dark:bg-slate-800 sm:bottom-5 sm:left-5 sm:h-11 sm:w-11"
     >
       {isDark ? (
         <Sun className="h-5 w-5 text-amber-400" />

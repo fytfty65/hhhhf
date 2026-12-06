@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { createRoot, Root } from 'react-dom/client';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 // maplibre-gl 6.x **移除了默认导出**：5.x 的 `import maplibregl from 'maplibre-gl'` 会报 TS1192，
 // 必须改成命名空间导入。这是 6.x 升级里我们唯一的破坏性改动（已验证）。
@@ -21,6 +22,9 @@ import {
   Activity,
   Globe2,
   RefreshCw,
+  Plus,
+  Minus,
+  LocateFixed,
 } from 'lucide-react';
 import RouteSchematicMap from './components/RouteSchematicMap';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -63,7 +67,7 @@ const WorldSafetyGlobe = dynamic(() => import('./components/WorldSafetyGlobe'), 
   loading: () => (
     <div className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-md text-white flex flex-col items-center justify-center gap-3">
       <div className="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
-      <span className="text-xs font-bold text-slate-300">正在载入 WorldMonitor 3D 态势感知引擎...</span>
+      <span className="text-xs font-bold text-slate-300">正在展开目的地地球…</span>
     </div>
   )
 });
@@ -116,6 +120,7 @@ export interface SafetyInfo {
 
 interface MapProps {
   targetCityInfo?: { name: string; lnglat: [number, number] };
+  destinationCity?: string;
   phase: 'drafting' | 'deduction' | 'decision';
   selectedPoiIndex: number | null;
   onPoiSelect: (index: number) => void;
@@ -129,10 +134,12 @@ interface MapProps {
   trafficInfo?: any; // 👑 高德实时路况
   onExit?: () => void;
   onWakeAgent?: () => void;
+  editorial?: { view: 'split' | 'theater' | 'roadbook'; season: 'spring' | 'summer' | 'autumn' | 'winter'; globeRequest: number };
 }
 
 export default function InteractiveAmapComponent({
   targetCityInfo,
+  destinationCity,
   phase,
   selectedPoiIndex,
   onPoiSelect,
@@ -144,7 +151,8 @@ export default function InteractiveAmapComponent({
   weatherInfo,
   trafficInfo,
   onExit,
-  onWakeAgent
+  onWakeAgent,
+  editorial,
 }: MapProps) {
   // 当天节点 / 整个行程：**当天为空时不要交白卷** —— 改成展示整个行程（并在示意图里说明）。
   const dayNodes = Array.isArray(luoyangRoute) ? luoyangRoute : [];
@@ -154,6 +162,14 @@ export default function InteractiveAmapComponent({
   const renderRoute = activeNodes.filter((point) => validLngLat(point.lnglat));
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<maplibregl.Map | null>(null);
+  const routeAccent = editorial ? ({ spring: '#a25360', summer: '#3d7164', autumn: '#a25b32', winter: '#566e9c' }[editorial.season]) : '#f97316';
+  const cameraPadding = () => {
+    const width = mapContainer.current?.clientWidth || 1200;
+    const height = mapContainer.current?.clientHeight || 800;
+    if (!editorial) return { top: 90, right: 90, bottom: 90, left: 90 };
+    if (width < 761) return { top: Math.min(260, height * .35), right: 45, bottom: editorial.view === 'theater' ? Math.min(275, height * .35) : 180, left: 45 };
+    return { top: 165, right: 100, bottom: editorial.view === 'theater' ? 275 : 100, left: editorial.view === 'split' ? Math.min(480, Math.max(width * .33, 390)) + 70 : 100 };
+  };
   const markersRef = useRef<{ marker: maplibregl.Marker; root: Root; el: HTMLDivElement }[]>([]);
   const routeLayerWarnedRef = useRef(false);
 
@@ -272,7 +288,7 @@ export default function InteractiveAmapComponent({
 
     // Keep MapLibre's zoom controls away from the back button and the action
     // toolbar. The responsive CSS repositions this group on narrow screens.
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
+    if (!editorial) map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
     
     let fallbackTimer: number | undefined;
@@ -486,17 +502,38 @@ export default function InteractiveAmapComponent({
   const validActualPath = actualPath.filter((pt): pt is [number, number] => validLngLat(pt));
   const routeDataStr = JSON.stringify(renderRoute.map(pt => pt.lnglat));
   const actualPathStr = JSON.stringify(validActualPath);
-  const markersDataStr = JSON.stringify(renderRoute);
+  const markersDataStr = JSON.stringify(renderRoute.map(point => ({ ...point, sourceIndex: activeNodes.indexOf(point) })));
+
+  // Reframe the same canvas when panels change; keep its zoom and loaded tiles.
+  useEffect(() => {
+    if (!mapLoaded || !mapInstance.current || !editorial || editorial.view === 'roadbook') return;
+    mapInstance.current.easeTo({ padding: cameraPadding(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500 });
+  }, [editorial?.view, mapLoaded]);
+  useEffect(() => { if (editorial?.globeRequest) setShow3DGlobe(true); }, [editorial?.globeRequest]);
+  useEffect(() => {
+    const map = mapInstance.current;
+    if (!mapLoaded || !map || !editorial) return;
+    for (const id of ['layer-normal', 'layer-fallback-normal', 'layer-fallback-osm']) {
+      if (map.getLayer(id)) { map.setPaintProperty(id, 'raster-saturation', -.82); map.setPaintProperty(id, 'raster-contrast', -.12); }
+    }
+    for (const id of ['route-layer-casing', 'route-layer-inner']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', id.endsWith('inner') ? '#fffdf5' : routeAccent);
+  }, [routeAccent, mapLoaded, routeDataStr]);
 
   // ================= 3. 渲染专业级 2D 橙色导航路线与多节点视角缩放 =================
   useEffect(() => {
-    if (!mapLoaded || !mapInstance.current || renderRoute.length === 0) return;
+    if (!mapLoaded || !mapInstance.current) return;
     const map = mapInstance.current;
+    if (renderRoute.length === 0) {
+      const source = map.getSource('route-source') as maplibregl.GeoJSONSource | undefined;
+      source?.setData({ type: 'FeatureCollection', features: [] });
+      return;
+    }
 
     if (renderRoute.length === 1) {
       map.flyTo({
         center: renderRoute[0].lnglat,
         zoom: 14,
+        padding: cameraPadding(),
         pitch: perspectiveRef.current ? 50 : 0,
         bearing: perspectiveRef.current ? -16 : 0,
         duration: 1500
@@ -518,7 +555,7 @@ export default function InteractiveAmapComponent({
       }
       if (!bounds.isEmpty()) {
         map.fitBounds(bounds, {
-          padding: 90,
+          padding: cameraPadding(),
           maxZoom: 15,
           pitch: perspectiveRef.current ? 45 : 0,
           bearing: perspectiveRef.current ? -16 : 0,
@@ -527,7 +564,11 @@ export default function InteractiveAmapComponent({
       }
     }
 
-    if (renderRoute.length < 2) return;
+    if (renderRoute.length < 2) {
+      const source = map.getSource('route-source') as maplibregl.GeoJSONSource | undefined;
+      source?.setData({ type: 'FeatureCollection', features: [] });
+      return;
+    }
 
     const finalCoordinates = validActualPath.length > 0
       ? JSON.parse(actualPathStr) 
@@ -548,7 +589,7 @@ export default function InteractiveAmapComponent({
         source: 'route-source',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': phase === 'deduction' ? '#b45309' : '#c2410c',
+          'line-color': editorial ? routeAccent : phase === 'deduction' ? '#b45309' : '#c2410c',
           'line-width': phase === 'deduction' ? 6 : 10,
         }
       },
@@ -559,9 +600,9 @@ export default function InteractiveAmapComponent({
         source: 'route-source',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': phase === 'deduction' ? '#f59e0b' : '#f97316',
-          'line-width': phase === 'deduction' ? 3 : 6,
-          'line-dasharray': phase === 'drafting' ? [2, 2] : [1]
+          'line-color': editorial ? '#fffdf5' : phase === 'deduction' ? '#f59e0b' : '#f97316',
+          'line-width': editorial ? 2 : phase === 'deduction' ? 3 : 6,
+          'line-dasharray': validActualPath.length === 0 || phase === 'drafting' ? [2, 2] : [1]
         }
       },
       // 3. 沿着轨迹自适应旋转指示箭头
@@ -583,6 +624,7 @@ export default function InteractiveAmapComponent({
         }
       }
     ];
+    if (editorial) routeLayers.pop(); // Decorative arrows imply navigation; simple location links need none.
 
     // 幂等 + 自愈：无论 style 何时就绪、无论 source/图层是否被移除过，
     // 只要缺 route-source 或任一 route-layer-* 就补上（source 存在时只更新数据）。
@@ -638,14 +680,19 @@ export default function InteractiveAmapComponent({
   }, [routeDataStr, actualPathStr, phase, mapLoaded]);
 
   // ================= 4. 点击景点智能平移 (FlyTo)：透视档自动带 2.5D 运镜 =================
+  const lastFocus = useRef<{ index: number | null; route: string } | null>(null);
   useEffect(() => {
     if (!mapLoaded || !mapInstance.current || selectedPoiIndex === null) return;
+    const previous = lastFocus.current;
+    lastFocus.current = { index: selectedPoiIndex, route: routeDataStr };
+    // First display and a change of day should show every stop, not zoom into stop 1.
+    if (editorial && (!previous || previous.route !== routeDataStr)) return;
 
-    const parsedRoutes = JSON.parse(routeDataStr);
-    const targetLngLat = parsedRoutes[selectedPoiIndex];
-    if (targetLngLat) {
+    const targetLngLat = activeNodes[selectedPoiIndex]?.lnglat;
+    if (validLngLat(targetLngLat)) {
       mapInstance.current.flyTo({
         center: targetLngLat,
+        padding: cameraPadding(),
         zoom: 15,
         pitch: perspectiveRef.current ? 55 : 0,
         bearing: perspectiveRef.current ? (selectedPoiIndex % 2 === 0 ? 18 : -18) : 0,
@@ -672,16 +719,19 @@ export default function InteractiveAmapComponent({
     });
     markersRef.current = [];
 
-    const currentRoute = JSON.parse(markersDataStr) as RoutePoint[];
+    const currentRoute = JSON.parse(markersDataStr) as (RoutePoint & { sourceIndex: number })[];
 
-    currentRoute.forEach((poi, index) => {
+    currentRoute.forEach((poi) => {
+      const index = poi.sourceIndex;
       const el = document.createElement('div');
+      el.dataset.sourceIndex = String(index);
       const root = createRoot(el);
 
       root.render(
         <button
           type="button"
           aria-label={`查看 ${poi.name} 详情`}
+          data-active={selectedPoiIndex === index}
           className="map-pin relative cursor-pointer group flex flex-col items-center p-0 bg-transparent border-0"
           onClick={(e) => {
             e.stopPropagation();
@@ -704,6 +754,7 @@ export default function InteractiveAmapComponent({
           <span data-pin-badge className="map-pin-badge w-9 h-9">
             <span className="text-xs font-black">{index + 1}</span>
           </span>
+          {editorial && <span className="editorial-pin-label">{String(index + 1).padStart(2, '0')} {poi.name}</span>}
           <span aria-hidden="true" className="map-pin-stem" />
           <span aria-hidden="true" className="map-pin-halo" />
         </button>
@@ -722,8 +773,8 @@ export default function InteractiveAmapComponent({
     markersRef.current.forEach(({ el }, index) => {
       const button = el.firstElementChild as HTMLElement | null;
       if (!button) return;
-      const active = selectedPoiIndex === index;
-      const hovered = showPoiInfo === index;
+      const active = selectedPoiIndex === Number(el.dataset.sourceIndex ?? index);
+      const hovered = showPoiInfo === Number(el.dataset.sourceIndex ?? index);
       button.setAttribute('data-active', active ? 'true' : 'false');
       button.setAttribute('data-hovered', hovered ? 'true' : 'false');
       el.style.zIndex = active ? '30' : '';
@@ -732,13 +783,13 @@ export default function InteractiveAmapComponent({
 
   const activeAlertCount = safetyInfo?.active_alerts?.length || 0;
   const isHighRisk = safetyInfo?.risk_level === 'HIGH';
-  const targetCityName = safetyInfo?.city || targetCityInfo?.name || (renderRoute.length > 0 ? '目标目的地' : '未定位目的地');
-  const cityCoords = targetCityInfo?.lnglat ?? renderRoute[0]?.lnglat;
+  const targetCityName = destinationCity?.trim() || safetyInfo?.city || targetCityInfo?.name || (renderRoute.length > 0 ? '目标目的地' : '未定位目的地');
+  const cityCoords: [number, number] = targetCityInfo?.lnglat ?? renderRoute[0]?.lnglat ?? [104.0665, 30.5722];
   // 👑 实时气象与路况摘要：从 SSE 真实数据派生，传入 3D 雷达而非使用写死占位
-  const weatherCondition = weatherInfo?.condition ? String(weatherInfo.condition) : '实时气象获取中';
+  const weatherCondition = weatherInfo?.condition ? String(weatherInfo.condition) : '天气待更新';
   const trafficSummary = (trafficInfo?.description || trafficInfo?.advice)
     ? String(trafficInfo.description || trafficInfo.advice)
-    : '暂无供应商路况数据，请在出行前重新获取';
+    : '暂未获取路况，出发前请再确认';
 
   // 2.5D 透视沙盘：一次切换同步接管所有相机场次（初始化/fitBounds/flyTo 读
   // perspectiveRef），地图用 easeTo 平滑过渡到 50° 俯仰 + 轻微偏航。
@@ -791,7 +842,7 @@ export default function InteractiveAmapComponent({
           小屏（<640px）动作条占满首行，控制面板退到第二行避免重叠。
           毛玻璃材质只包裹 .map-control-group-primary（spatial-capsule），
           其余按钮各自成独立药丸，避免整条底板被拉宽、换行后下方留出大片空白。 */}
-      <div className="map-control-dock absolute top-[8.5rem] left-4 right-auto sm:top-6 sm:left-[4.75rem] z-30 pointer-events-auto">
+      {!editorial && <div className="map-control-dock absolute top-[8.5rem] left-4 right-auto sm:top-6 sm:left-[4.75rem] z-30 pointer-events-auto">
         <div className="map-control-group map-control-group-primary spatial-capsule">
         <button
           onClick={() => setMapStyle(prev => prev === 'normal' ? 'satellite' : 'normal')}
@@ -935,6 +986,22 @@ export default function InteractiveAmapComponent({
         )}
       </div>
 
+      }
+      {editorial && <>
+        <div className="editorial-map-tools" role="group" aria-label="地图操作">
+          <button aria-label="放大地图" onClick={() => mapInstance.current?.zoomIn()}><Plus size={18} /></button>
+          <button aria-label="缩小地图" onClick={() => mapInstance.current?.zoomOut()}><Minus size={18} /></button>
+          <button aria-label="查看当天全部地点" onClick={() => {
+            const map = mapInstance.current;
+            if (!map || !renderRoute.length) return;
+            const bounds = new maplibregl.LngLatBounds(); renderRoute.forEach(p => bounds.extend(p.lnglat));
+            map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 14, duration: 700 });
+          }}><LocateFixed size={18} /></button>
+          <button aria-label={mapStyle === 'normal' ? '切换卫星地图' : '切换标准地图'} onClick={() => setMapStyle(s => s === 'normal' ? 'satellite' : 'normal')}><MapIcon size={18} /></button>
+        </div>
+        <div className="editorial-map-caption"><Navigation size={13} />{validActualPath.length ? '行程路线 · 实际情况以导航为准' : '地点连线示意 · 出发时请使用导航'}</div>
+      </>}
+
       {!mapLoaded && !tileError && !mapEngineError && (
         <div className="absolute top-4 sm:top-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full bg-white/90 border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600 shadow-md backdrop-blur" role="status">
           <RefreshCw className="w-3.5 h-3.5 text-orange-500 animate-spin" /> 正在连接地图服务…
@@ -972,16 +1039,17 @@ export default function InteractiveAmapComponent({
       )}
 
       {/* 👑 方案 A 模态框：3D 态势/安全雷达沉浸式大屏 */}
-      {show3DGlobe && (
+      {show3DGlobe && createPortal(
         <WorldSafetyGlobe
           targetCity={targetCityName}
           cityCoords={cityCoords}
-          routePoints={renderRoute}
+          routePoints={overviewNodes}
+          initialDay={activeDay}
           safetyInfo={safetyInfo}
           weatherCondition={weatherCondition}
           trafficSummary={trafficSummary}
           onClose={() => setShow3DGlobe(false)}
-        />
+        />, document.body
       )}
     </div>
   );

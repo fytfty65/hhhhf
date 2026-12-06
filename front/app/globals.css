@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* The planning canvas has its own shared four-season appearance control. */
+body:has([data-testid='journey-planner']) .app-theme-toggle { display: none; }
+[data-planner-risk='true'] { bottom: 18px; right: 82px; }
+[data-planner-risk-panel='true'] { bottom: 78px; right: 28px; max-height: calc(100dvh - 175px); }
+@media (max-width: 760px) {
+  [data-planner-risk='true'] { bottom: 14px; right: 14px; }
+  [data-planner-risk-panel='true'] { bottom: 70px; right: 14px; }
+  body:has([data-planner-risk='true']) [data-testid='journey-planner'] footer>p { margin-right: 52px; }
+}
+
 /* Tailwind v4 暗色模式：基于 .dark 类的自定义变体 */
 @custom-variant dark (&:where(.dark, .dark *));
 

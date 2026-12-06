@@ -33,6 +33,7 @@ export type WorkspaceSnapshot = {
   planGovernance: any | null;
   workspaceLayer: WorkspaceLayerSnapshot;
   activeDayIndex: number;
+  savedTripId?: string;
   savedAt: number;
 };
 
