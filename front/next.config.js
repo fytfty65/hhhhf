@@ -134,6 +134,7 @@ function contentSecurityPolicy() {
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  devIndicators: { position: 'bottom-right' },
   // 部署期细节 1：构建到独立目录。
   // 服务器只有 1.7G 内存，`next build` 直接写 front/.next 会覆盖正在运行的服务读取的
   // 产物，构建期间表现为整站 500/无响应。改由 OMNI_DIST_DIR 指到 .next-build，

@@ -88,6 +88,7 @@ export interface RiskInboxHandle {
 }
 
 interface RiskPushCenterProps {
+  plannerLayout?: boolean;
   city?: string;
   coordinate?: [number, number] | null;
   safetyInfo?: any;
@@ -143,6 +144,7 @@ function relativeTime(ts: number) {
 }
 
 export default function RiskPushCenter({
+  plannerLayout = false,
   city,
   coordinate,
   safetyInfo,
@@ -522,7 +524,7 @@ export default function RiskPushCenter({
   return (
     <>
       {/* 悬浮推送按钮 */}
-      <div className="absolute bottom-24 right-6 z-40 flex items-center gap-3">
+      <div data-planner-risk={plannerLayout || undefined} className="absolute bottom-24 right-6 z-40 flex items-center gap-3">
         <AnimatePresence>
           {unread > 0 && !open && (
             <motion.div
@@ -564,7 +566,7 @@ export default function RiskPushCenter({
               ? 'bg-gradient-to-br from-rose-500 to-orange-500 text-white border-rose-400/40'
               : 'bg-white/95 backdrop-blur-md text-slate-700 border-slate-200/80 hover:text-orange-500'
           }`}
-          title="旅中风险推送中心"
+          title="查看出行提醒"
         >
           {activeRisk && <span className="absolute inset-0 rounded-2xl bg-rose-500/40 animate-ping opacity-30" />}
           {activeRisk ? <BellRing className="w-5 h-5 relative" /> : <Bell className="w-5 h-5 relative" />}
@@ -582,6 +584,7 @@ export default function RiskPushCenter({
           <motion.div
             key="risk-push-panel"
             data-testid="risk-push-panel"
+            data-planner-risk-panel={plannerLayout || undefined}
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.96 }}

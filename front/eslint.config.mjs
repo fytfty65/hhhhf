@@ -19,6 +19,7 @@ export default tseslint.config(
     ignores: [
       'node_modules/**',
       '.next/**',
+      '.next-*/**', // Alternate Next build directories contain generated vendor code.
       'out/**',
       'public/**',
       'playwright-report/**',

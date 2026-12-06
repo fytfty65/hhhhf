@@ -1,0 +1,13 @@
+{
+  "provider": "Alibaba Cloud DataV GeoAtlas / AMap",
+  "retrieved": "2026-12-06",
+  "documentation": "https://help.aliyun.com/zh/datav/datav-7-0/user-guide/datav-geoatlas-widgets/",
+  "coordinateDocumentation": "https://help.aliyun.com/zh/datav/datav-7-0/user-guide/map-data-format-1",
+  "files": {
+    "china-national.geo.json": "https://geo.datav.aliyun.com/areas_v3/bound/100000.json",
+    "china-provinces.geo.json": "https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json"
+  },
+  "processing": "Source files and every supplied island/ring are retained unchanged. Rendering copies reverse ring traversal to match d3 spherical winding; coordinate values are unchanged. Boundary line segments are interpolated on the globe and shared edges are deduplicated. The provincial file contains 34 administrative features plus the provider's 100000_JD maritime feature. No other country boundaries are added.",
+  "coordinates": "DataV documentation primarily specifies GCJ-02. This is a visual globe overlay, not a surveyed navigation layer.",
+  "limitations": "Provider documentation limits GeoAtlas data to learning/exchange and directs copyright enquiries to AMap. These are provider-supplied boundaries, not a claim of an independently reviewed standard map. Map copyright/licensing must be addressed for public commercial distribution. Small islands retain their source geometry but may be below pixel size when zoomed out."
+}

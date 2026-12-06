@@ -1,6 +1,7 @@
 'use client';
 
 import JourneySeasonSelect from './JourneySeasonSelect';
+import JourneyPlanner from './JourneyPlanner';
 import WebGuide from './WebGuide';
 
 import dynamic from 'next/dynamic';
@@ -24,11 +25,9 @@ import { trackPlanningEvent } from '../lib/planningEvents';
 import { usePlanResultStore } from '../lib/stores/planResult';
 import { useTripExecutionStore } from '../lib/stores/tripExecution';
 import { readWorkspaceSnapshot, writeWorkspaceSnapshot } from '../lib/workspaceSnapshot';
+import { savePlannerTrip } from '../lib/plannerPersistence';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import type { Phase, RoomMember, UserProfile } from '../types';
-
-// 底部行程节点横向卡片条（自 ContextualLobby 拆分出来的展示型组件）
-import BottomMapCarousel from './BottomMapCarousel';
 
 // 多智能体推演进行中/失败面板（自 ContextualLobby 拆分出来的展示型组件）
 import DeductionPanel from './DeductionPanel';
@@ -172,7 +171,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   const [auditSinceFilter, setAuditSinceFilter] = useState('');
   const [auditLoadingMore, setAuditLoadingMore] = useState(false);
   const [agentDiagnosticsLoading, setAgentDiagnosticsLoading] = useState(false);
-  const [savedTripId, setSavedTripId] = useState('');
+  const [savedTripId, setSavedTripId] = useState(restoredSnapshot?.savedTripId || '');
+  const savedTripRef = useRef(restoredSnapshot?.savedTripId || '');
+  const tripSaveTail = useRef<Promise<unknown>>(Promise.resolve());
   const planningResourceId = savedTripId || roomCode;
   useEffect(() => {
     if (phase !== 'decision') setWorkspaceLayer('plan');
@@ -282,6 +283,14 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   const [intentsReady, setIntentsReady] = useState(false);
   const [showBlackboard, setShowBlackboard] = useState(false);
   const [tripSaved, setTripSaved] = useState(false);
+  const [showPlannerTools, setShowPlannerTools] = useState(false);
+  const plannerToolsRef = useFocusTrap<HTMLDivElement>(showPlannerTools && phase === 'decision');
+  useEffect(() => {
+    if (phase !== 'decision') setShowPlannerTools(false);
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowPlannerTools(false); };
+    if (showPlannerTools) window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [phase, showPlannerTools]);
   // Use the live room as the resource key while drafting, then switch to the
   // persisted trip ID after saving. City names are display data, not IDs.
 
@@ -325,6 +334,20 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     replanBusy, setReplanBusy,
     swappingDay, setSwappingDay,
   } = useTripExecutionStore();
+  useEffect(() => {
+    if (phase !== 'decision' || !planningResourceId) return;
+    let cancelled = false;
+    void apiJson<any>(`/api/v1/planning/execution?trip_id=${encodeURIComponent(planningResourceId)}`)
+      .then(payload => {
+        if (cancelled) return;
+        const rows = payload?.data?.states || payload?.states || [];
+        if (!Array.isArray(rows)) return;
+        const saved = rows.filter(row => row?.status === 'visited' && typeof row.node_key === 'string').map(row => row.node_key);
+        setVisitedNodes(previous => Array.from(new Set([...previous, ...saved])));
+      }).catch(() => { /* Existing confirmed records remain visible if refresh is unavailable. */ });
+    return () => { cancelled = true; };
+  }, [planningResourceId, phase, setVisitedNodes]);
+  useEffect(() => { if (replanProposal && phase === 'decision') setShowPlannerTools(true); }, [replanProposal, phase]);
 
   // 「效果指标」：壁垒不靠“用了多少 Agent”来说明，而是给能算出来的数字。
   // 口径：只展示有真实数据支撑的指标；没有样本或没有真值的，如实写“样本不足/未采集”，
@@ -517,6 +540,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       planGovernance,
       workspaceLayer,
       activeDayIndex,
+      savedTripId,
     });
   }, [
     phase,
@@ -530,6 +554,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     planGovernance,
     workspaceLayer,
     activeDayIndex,
+    savedTripId,
     currentUser?.id,
     roomCode,
     initialDestination,
@@ -1707,19 +1732,11 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       // 带上关联键：网关侧事件（采纳/到访/重规划）才能与 ai-service 的推演事件串成一条轨迹
       ...(planCorrelationId ? { correlation_id: planCorrelationId } : {}),
     });
+    const save = async () => {
     try {
-      const res = await apiFetch('/api/user/trip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: currentUser.id, title, dest_city: cityName, content, days: savedDays.length, travelers: roomMembers.length > 0 ? roomMembers.length : 1 })
-      });
-      const rawText = await res.text();
-      let data: any = null;
-      try { data = JSON.parse(rawText); } catch { throw new Error(`行程响应异常 (HTTP ${res.status})`); }
-      if (!res.ok) throw new Error(data?.error || '行程保存失败');
-      if (typeof data?.trip_id === 'string' && data.trip_id.trim()) {
-        setSavedTripId(data.trip_id.trim());
-      }
+      setApiError(null);
+      savedTripRef.current = await savePlannerTrip(savedTripRef.current, { user_id: currentUser.id, title, dest_city: cityName, content, days: savedDays.length, travelers: roomMembers.length > 0 ? roomMembers.length : 1 });
+      setSavedTripId(savedTripRef.current);
       setTripSaved(true);
       setTimeout(() => setTripSaved(false), 1800);
       return true;
@@ -1727,17 +1744,24 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       setApiError(e.message || '行程保存失败');
       return false;
     }
+    };
+    // Auto-save and an explicit save can overlap. Serialize them so all updates
+    // retain one trip ID, including its budget and execution records.
+    const request = tripSaveTail.current.then(save, save);
+    tripSaveTail.current = request;
+    return request;
   };
 
   const handleSaveTrip = async () => {
     const saved = await persistTripRoutes(dynamicRoutes);
-    if (!saved) return;
+    if (!saved) return false;
     // 「保存到我的行程」= 用户明确选定了当前这套方案 → 记一次采纳（事件流里的 user.accepted）。
     // 下面的**自动保存**刻意不走这里：那只是系统落库，不代表用户做了选择，
     // 否则方案一生成就"被采纳"，是假信号。
     // recordPlanAcceptance 按「方案名 + 风格」去重，重复点保存不会重复上报。
     const activeVariant = planVariants.find((v: any) => v.id === activePlanId) || planVariants[0];
     if (activeVariant) await recordPlanAcceptance({ ...activeVariant, nodes: dynamicRoutes });
+    return true;
   };
 
   const applyReplanCandidate = async (candidate: any) => {
@@ -1862,14 +1886,24 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     handleSubmitIntent(swapPrompt);
   };
 
-  const handleNodeVisited = (poi: any) => {
+  const handleNodeVisited = async (poi: any) => {
     const key = `${poi?.day || 1}:${poi?.name || ''}`;
-    setVisitedNodes((previous) => previous.includes(key) ? previous : [...previous, key]);
-    void apiFetch('/api/v1/planning/execution', {
+    if (visitedNodes.includes(key)) return;
+    try {
+    let resource = savedTripRef.current || roomCode;
+    if (!resource) {
+      if (!await persistTripRoutes(dynamicRoutes)) return;
+      resource = savedTripRef.current;
+    }
+    const response = await apiFetch('/api/v1/planning/execution', {
       method: 'POST',
+      timeoutMs: 15000,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ trip_id: planningResourceId, plan_id: savedTripId || undefined, node_key: key, status: 'visited', note: `第${poi?.day || 1}天 · ${poi?.name || ''}` }),
-    }).catch(() => {});
+      body: JSON.stringify({ trip_id: resource, plan_id: savedTripRef.current || undefined, node_key: key, status: 'visited', note: `第${poi?.day || 1}天 · ${poi?.name || ''}` }),
+    });
+    if (!response.ok) throw new Error('到访记录未保存，请稍后重试');
+    setVisitedNodes((previous) => previous.includes(key) ? previous : [...previous, key]);
+    } catch { setApiError('到访记录未保存，请检查连接后重试。'); }
   };
 
   const handleVote = (poiName: string, type: 'up' | 'down') => {
@@ -1991,11 +2025,25 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
 
   return (
     <motion.div key="workspace-root" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="journey-workspace relative h-screen w-full bg-white flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden font-sans text-slate-800">
+      {phase === 'decision' && <JourneyPlanner
+        city={targetCityInfo?.name || initialDestination || ''} routes={dynamicRoutes} days={totalDays}
+        activeDayIndex={activeDayIndex} selectedIndex={selectedPoiIndex} onSelect={setSelectedPoiIndex} onDay={setActiveDayIndex}
+        actualPath={realPath} weather={weatherInfo} safety={safetyInfo} traffic={trafficInfo} budgetTotal={overviewBudgetTotal}
+        members={roomMembers} roomCode={roomCode} connected={roomConnection === 'connected'} comments={roomComments} onComment={onNodeComment ? (name, text, day) => onNodeComment(name, day || 1, text) : undefined}
+        onSave={handleSaveTrip} onShare={() => setShowPoster(true)} onBudget={() => { if (savedTripRef.current) setShowBudget(true); else void persistTripRoutes(dynamicRoutes).then(ok => { if (ok) setShowBudget(true); }); }} onBack={onBack}
+        onTools={() => setShowPlannerTools(true)} onReset={handleResetIntent} onSwap={handleSinglePoiSwap}
+        onVisited={name => { const poi = currentDayRoutes.find((r: any) => r.name === name); if (poi) void handleNodeVisited(poi); }}
+        visited={new Set(currentDayRoutes.filter((r: any) => visitedNodes.includes(`${r.day || 1}:${r.name}`)).map((r: any) => r.name))}
+        error={apiError} busy={pendingScope != null || swappingDay != null}
+        suggestions={isHost ? <RoomSuggestionInbox comments={roomComments} busy={pendingScope != null || swappingDay != null} onAdopt={handleAdoptSuggestion} onDismiss={id => onAckNodeComment?.(id, 'dismissed')} /> : undefined}
+        followControl={!isHost && roomCode ? <button type="button" onClick={() => onFollowHostChange?.(!followHost)}>{followHost ? '正在跟随房主 · 点击取消' : '跟随房主的安排'}</button> : undefined}
+      />}
       
       {/* 左侧长图文游记与路径排版区 */}
       {/* 桌面（≥lg）把 header 和正文放进同一个滚动容器：从标题往下读时头部自然滚走，
           不再常驻 200px；移动端仍保持「头部固定 + 正文自己滚动」，避免溢出遮挡下方地图。 */}
-      <div className={`w-full ${mapLayout === 'doc' ? 'lg:flex-1 h-auto lg:h-full' : mapLayout === 'map' ? 'lg:w-[380px] xl:w-[420px] h-[56vh] lg:h-full' : 'lg:w-[620px] xl:w-[700px] h-[56vh] lg:h-full'} min-h-[480px] lg:min-h-0 flex flex-col relative z-20 border-b lg:border-b-0 lg:border-r border-slate-200 bg-white shadow-2xl shrink-0 lg:overflow-y-auto custom-scrollbar`}>
+      <div ref={plannerToolsRef} role={phase === 'decision' && showPlannerTools ? 'dialog' : undefined} aria-modal={phase === 'decision' && showPlannerTools ? true : undefined} aria-label={phase === 'decision' ? '更多行程工具' : undefined} style={phase === 'decision' ? showPlannerTools ? { position: 'fixed', inset: '0 0 0 auto', width: 'min(760px, 100vw)', height: '100dvh', zIndex: 45, overflowY: 'auto' } : { display: 'none' } : undefined} className={`w-full ${mapLayout === 'doc' ? 'lg:flex-1 h-auto lg:h-full' : mapLayout === 'map' ? 'lg:w-[380px] xl:w-[420px] h-[56vh] lg:h-full' : 'lg:w-[620px] xl:w-[700px] h-[56vh] lg:h-full'} min-h-[480px] lg:min-h-0 flex flex-col relative z-20 border-b lg:border-b-0 lg:border-r border-slate-200 bg-white shadow-2xl shrink-0 lg:overflow-y-auto custom-scrollbar`}>
+        {phase === 'decision' && <button type="button" onClick={() => setShowPlannerTools(false)} className="sticky top-0 z-50 flex min-h-12 shrink-0 items-center justify-center gap-2 bg-stone-800 px-5 text-sm text-white"><X size={16} />关闭工具，回到行程</button>}
         <header className="journey-workspace-header px-5 sm:px-8 py-4 border-b border-slate-100 bg-white shadow-xs z-10">
           <div className="workspace-season-heading flex-wrap">
             <p className="interior-eyebrow workspace-eyebrow">JOURNEY STUDIO <span>/ 行程编辑室</span></p>
@@ -2073,7 +2121,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                   }
                 }}
               >
-              <button data-testid="save-trip" data-web-guide="save-plan" onClick={handleSaveTrip} className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition-colors flex items-center gap-1.5 border shadow-2xs cursor-pointer ${tripSaved ? 'btn-success' : ''}`}>
+              <button data-testid={phase === 'decision' ? 'tools-save-trip' : 'save-trip'} data-web-guide="save-plan" onClick={handleSaveTrip} className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition-colors flex items-center gap-1.5 border shadow-2xs cursor-pointer ${tripSaved ? 'btn-success' : ''}`}>
                 {tripSaved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />} {tripSaved ? '已保存' : '保存到我的行程'}
               </button>
               {/* 普通模式只留“保存 + 更多”：导出、日记、预算账本收进菜单，
@@ -2833,6 +2881,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
 
       {/* 旅中风险推送中心：工作区级浮层，不随地图折叠而消失（只要地图能收起，风险按钮就不能一起消失） */}
       <RiskPushCenter
+        plannerLayout={phase === 'decision'}
         city={targetCityInfo?.name || ''}
         coordinate={targetCityInfo?.lnglat}
         safetyInfo={safetyInfo}
@@ -2841,7 +2890,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         userId={currentUser?.id}
         roomCode={roomCode}
         routeNodes={dynamicRoutes.map((node) => node.name).filter(Boolean)}
-        onOpenExecution={phase === 'decision' ? () => setWorkspaceLayer('execution') : undefined}
+        onOpenExecution={phase === 'decision' ? () => { setWorkspaceLayer('execution'); setShowPlannerTools(true); } : undefined}
         onRequestReplan={(item) => {
           // 提醒里没有可直接确认的提案时，唯一诚实的动作是"带着这条风险回到需求页"：
           // 由用户自己确认后再生成，前端不替用户改方案，也不编造受影响节点。
@@ -2906,8 +2955,8 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         />
 
       {/* 右侧：地图与全视图渲染 */}
-      <div className={`relative bg-slate-100 overflow-hidden flex flex-col ${mapLayout === 'doc' ? 'w-full min-h-[56px] lg:w-14 lg:flex-none lg:min-h-0' : 'flex-1 min-h-[48vh] lg:min-h-0'}`}>
-        {mapLayout === 'doc' ? (
+      <div style={phase === 'decision' ? { display: 'contents' } : undefined} className={`relative bg-slate-100 overflow-hidden flex flex-col ${mapLayout === 'doc' ? 'w-full min-h-[56px] lg:w-14 lg:flex-none lg:min-h-0' : 'flex-1 min-h-[48vh] lg:min-h-0'}`}>
+        {phase === 'decision' ? null : mapLayout === 'doc' ? (
           <button
             type="button"
             data-testid="expand-map"
@@ -2960,15 +3009,6 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
           </button>
         </div>
 
-        <div className="absolute bottom-6 left-0 w-full z-30 pointer-events-none">
-          <AnimatePresence>
-            {phase === 'decision' && (
-              <motion.div key="bottom-carousel-wrapper" initial={{ y: 120, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 120, opacity: 0 }} className="pointer-events-auto flex flex-col items-center">
-                <BottomMapCarousel selectedIndex={selectedPoiIndex} onSelect={setSelectedPoiIndex} routes={currentDayRoutes} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
           </>
         )}
 
@@ -3022,7 +3062,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
           <div ref={budgetDialogRef} className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-labelledby="budget-panel-title">
             <div className="max-h-[90vh] w-full max-w-[520px] overflow-y-auto">
               <div className="mb-2 flex items-center justify-between rounded-xl bg-white px-4 py-3 shadow-lg">
-                <h3 id="budget-panel-title" className="text-sm font-black text-slate-800">协作预算账本</h3>
+                <h3 id="budget-panel-title" className="text-sm font-black text-slate-800">旅行账本</h3>
                 <button type="button" onClick={() => setShowBudget(false)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100" title="关闭预算账本" aria-label="关闭预算账本"><X className="h-4 w-4" /></button>
               </div>
               <BudgetPanel userId={currentUser.id} tripId={planningResourceId} />

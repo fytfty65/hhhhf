@@ -1,0 +1,9 @@
+{
+  "source": "https://cdn.jsdelivr.net/npm/three-globe@2.45.2/example/img/",
+  "files": {
+    "earth-surface.jpg": "earth-blue-marble.jpg",
+    "earth-topology.png": "earth-topology.png"
+  },
+  "usage": "Local diffuse mask and bump texture. MeshStandardMaterial uses shared spring/summer/autumn/winter relief palettes. Geometry curvature 1.5 degrees; device pixel ratio capped at 2.",
+  "limitations": "Bundled example topology; not a verified elevation dataset. Local inset uses live AMap street tiles with an Esri fallback. Dashed connections indicate visit order, not a navigable road route. Seasonal particles are decorative, not a weather forecast."
+}
