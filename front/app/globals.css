@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 /* The planning canvas has its own shared four-season appearance control. */
+body:has([data-testid='planning-studio']) .app-theme-toggle,
 body:has([data-testid='journey-planner']) .app-theme-toggle { display: none; }
 [data-planner-risk='true'] { bottom: 18px; right: 82px; }
 [data-planner-risk-panel='true'] { bottom: 78px; right: 28px; max-height: calc(100dvh - 175px); }

@@ -1,0 +1,18 @@
+.atmosphere{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;container-type:size;--mote:#dba3af;mask-image:radial-gradient(ellipse at 50% 48%,transparent 0%,transparent 48%,#0002 65%,#000 100%)}
+.edgeLight,.particles{position:absolute;inset:0;pointer-events:none}
+.edgeLight{background:radial-gradient(ellipse at 0% 0%,#f5e0e152,transparent 48%);opacity:.6}
+.particles>span{position:absolute;left:var(--x);top:-20px;width:calc(var(--size) * 2.5);height:calc(var(--size) * 3.8);border-radius:80% 20% 65% 30%;background:var(--mote);filter:blur(.65px);opacity:0;animation:fall var(--duration) var(--delay) linear infinite;animation-play-state:paused}
+.atmosphere[data-playing='true'] .particles>span,.atmosphere[data-playing='true'] .bamboo{animation-play-state:running}
+.atmosphere[data-enabled='false'] .particles,.atmosphere[data-enabled='false'] .bamboo,.atmosphere[data-enabled='false'] .edgeLight{visibility:hidden}
+.atmosphere[data-season='summer'] .edgeLight{background:radial-gradient(ellipse at 100% 0%,#d5e1cb44,transparent 50%)}
+.bamboo{position:absolute;width:54%;height:auto;top:-50px;right:-35px;opacity:.07;filter:blur(1.3px);color:#244b3c;transform-origin:100% 0;animation:sway 9s ease-in-out infinite;animation-play-state:paused}
+.atmosphere[data-season='autumn']{--mote:#d6ae69}
+.atmosphere[data-season='autumn'] .edgeLight{background:radial-gradient(ellipse at 0% 5%,#f1d59b6b,transparent 60%)}
+.atmosphere[data-season='autumn'] .particles>span{width:calc(var(--size) * 4);height:calc(var(--size) * 3.5);border-radius:65% 65% 10% 10%;clip-path:polygon(50% 100%,0 38%,10% 12%,35% 0,50% 14%,65% 0,90% 12%,100% 38%)}
+.atmosphere[data-season='winter'] .edgeLight{background:radial-gradient(ellipse at 0 0,#d5dfeb4d,transparent 55%),radial-gradient(ellipse at 100% 100%,#d5dfeb38,transparent 50%);box-shadow:inset 0 0 35px #dae2ed20}
+.atmosphere[data-season='winter'] .particles>span{width:calc(var(--size) * 2);height:calc(var(--size) * 2);border-radius:50%;background:radial-gradient(circle,#fff 10%,#ffffffab 34%,#ffffff35 55%,transparent 72%);box-shadow:0 0 5px #ffffff50;filter:blur(.3px);animation-name:snow}
+@keyframes fall{0%{transform:translate3d(0,-20px,0) rotate(-25deg);opacity:0}15%{opacity:.55}50%{transform:translate3d(var(--drift),50cqh,0) rotate(110deg);opacity:.4}85%{opacity:.55}100%{transform:translate3d(0,calc(100cqh + 40px),0) rotate(230deg);opacity:0}}
+@keyframes snow{0%{transform:translate3d(0,-20px,0);opacity:0}15%{opacity:.8}55%{transform:translate3d(var(--drift),54cqh,0);opacity:.7}85%{opacity:.85}100%{transform:translate3d(0,calc(100cqh + 40px),0);opacity:0}}
+@keyframes sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@container(max-width:480px){.particles>span:nth-child(n+19){display:none}}
+@media(prefers-reduced-motion:reduce){.particles,.bamboo{display:none}}

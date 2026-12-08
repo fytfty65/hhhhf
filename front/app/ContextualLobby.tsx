@@ -410,6 +410,7 @@ export default function ContextualLobby() {
         followHost={followHost}
         onFollowHostChange={setFollowHost}
         onBroadcastPlan={broadcastRoomPlan}
+        onDraftChange={updateMember}
         onBack={handleLeaveWorkspace} 
       />
     );

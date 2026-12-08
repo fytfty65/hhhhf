@@ -1,0 +1,28 @@
+{
+  "tool": "image_gen (built-in)",
+  "date": "2026-12-07",
+  "reference": "public/hero/v5/summer.webp",
+  "description": "Original seasonal fantasy artwork; not photographs of the selected destination.",
+  "assets": [
+    {
+      "season": "spring",
+      "path": "public/studio/v1/spring.webp",
+      "prompt": "Use case: stylized-concept. Create the spring edition of this exact OmniRoute travel journal cover. Preserve this image's exact 16:9 composition, camera framing, positions and dimensions: airy low-detail mist occupying the left 40%, old tree and warm artisan timber cabin on the right third, suspended swing, tiny reading astronaut on the cliff, narrow waterfall, layered Chinese karst mountains and sea of clouds. Transform only the seasonal vegetation, weather, lighting and palette into early spring: delicate pale blush cherry blossoms and tiny fresh sage leaves on the SAME tree branches, little wildflowers on fresh green grass, soft pink and ivory morning light, distant turquoise mist, tender and poetic. Keep the same house, same character, same view, same refined cinematic magical realism with exquisite detail and gentle photographic lighting. The left side must remain quiet and smoothly toned, ready for ivory website text. No new objects, no text, no lettering, no logos, no UI. Return one finished high-resolution landscape cover."
+    },
+    {
+      "season": "summer",
+      "path": "public/studio/v1/summer.webp",
+      "prompt": "Use case: stylized-concept. Asset type: cinematic summer cover artwork for OmniRoute travel journal, landscape 16:9, no UI or text. Input image is the existing summer artwork to redesign, keep its recognizable world: magnificent old tree, artisan timber cabin, suspended swing, tiny astronaut reading, a floating green cliff above a sea of clouds and layered Chinese karst mountains. Improve it into a sophisticated, breathtaking premium travel editorial illustration, physically believable materials and exquisite natural detailing, softly painterly cinematic realism rather than oversaturated game art. RECOMPOSE for a website card with headline on LEFT: left 40% should be quiet shaded teal atmospheric mountain mist with very low detail and smooth tonal transitions suitable for ivory text; place the beautifully crafted warm-lit small cabin and elegant old tree at the RIGHT THIRD, tiny reading astronaut under its branches, swing visibly suspended from the tree, a slender waterfall flowing from the cliff. More elegant airy depth, refined jade/verdigris foliage, luminous ivory clouds, gentle champagne sunrise rimlight, less clutter and no heavy muddy darkness. Maintain clear delicate silhouettes, natural wood grain, restrained flowers/ferns, sunbeams in distant clouds, beautifully layered vast landscape. High-end art-directed magical realism; inviting, tranquil, poetic and optimistic. Important focal subjects lie between 50% and 90% image width and 25% to 75% height, survive a wide cover crop. No oversized character, no extra houses, no lettering, no logos, no borders, no UI. Produce a single finished high-resolution landscape image."
+    },
+    {
+      "season": "autumn",
+      "path": "public/studio/v1/autumn.webp",
+      "prompt": "Use case: stylized-concept. Create the autumn edition of this exact OmniRoute travel journal cover. Preserve this image's exact 16:9 composition, camera framing, positions and dimensions: airy low-detail mist occupying the left 40%, old tree and warm artisan timber cabin on the right third, suspended swing, tiny reading astronaut on the cliff, narrow waterfall, layered Chinese karst mountains and sea of clouds. Transform only the seasonal vegetation, weather, lighting and palette into golden autumn: copper amber and muted russet leaves on the SAME tree branches, tawny grasses and scattered leaves on the cliff, warm golden evening light softly touching the wood, distant misty blue-violet mountains, rich but tasteful and peaceful. Keep the same house, same character, same view, same refined cinematic magical realism with exquisite detail and gentle photographic lighting. The left side must remain quiet and smoothly toned, ready for ivory website text. No new objects, no text, no lettering, no logos, no UI. Return one finished high-resolution landscape cover."
+    },
+    {
+      "season": "winter",
+      "path": "public/studio/v1/winter.webp",
+      "prompt": "Use case: stylized-concept. Create the winter edition of this exact OmniRoute travel journal cover. Preserve this image's exact 16:9 composition, camera framing, positions and dimensions: airy low-detail mist occupying the left 40%, old tree and warm artisan timber cabin on the right third, suspended swing, tiny reading astronaut on the cliff, narrow waterfall, layered Chinese karst mountains and sea of clouds. Transform only the seasonal vegetation, weather, lighting and palette into quiet winter: intricate soft white snow and a dusting of frost on the SAME tree branches, cabin roof and cliff, bare branches with a few delicate frosted leaves, cool pale lavender and ice blue mountain atmosphere, warmly glowing amber cabin windows, sparse delicate snowflakes, exquisite soft winter light. Keep the same house, same character, same view, same refined cinematic magical realism with exquisite detail and gentle photographic lighting. The left side must remain quiet and smoothly toned, ready for ivory website text. No new objects, no text, no lettering, no logos, no UI. Return one finished high-resolution landscape cover."
+    }
+  ]
+}
