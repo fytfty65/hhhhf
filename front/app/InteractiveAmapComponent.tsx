@@ -27,6 +27,10 @@ import {
   LocateFixed,
 } from 'lucide-react';
 import RouteSchematicMap from './components/RouteSchematicMap';
+import { useStudioMap, type StudioMapOptions } from './components/useStudioMap';
+import { useStudioBasemap } from './components/useStudioBasemap';
+import StudioMapInk from './components/StudioMapInk';
+import StudioMapAtmosphere, { type StudioAtmosphere } from './components/StudioMapAtmosphere';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AMAP_LABEL_TILES,
@@ -120,6 +124,9 @@ export interface SafetyInfo {
 
 interface MapProps {
   targetCityInfo?: { name: string; lnglat: [number, number] };
+  studio?: StudioMapOptions;
+  studioMode?: boolean;
+  studioAtmosphere?: StudioAtmosphere;
   destinationCity?: string;
   phase: 'drafting' | 'deduction' | 'decision';
   selectedPoiIndex: number | null;
@@ -152,7 +159,7 @@ export default function InteractiveAmapComponent({
   trafficInfo,
   onExit,
   onWakeAgent,
-  editorial,
+  editorial, studio, studioMode = false, studioAtmosphere,
 }: MapProps) {
   // 当天节点 / 整个行程：**当天为空时不要交白卷** —— 改成展示整个行程（并在示意图里说明）。
   const dayNodes = Array.isArray(luoyangRoute) ? luoyangRoute : [];
@@ -288,7 +295,7 @@ export default function InteractiveAmapComponent({
 
     // Keep MapLibre's zoom controls away from the back button and the action
     // toolbar. The responsive CSS repositions this group on narrow screens.
-    if (!editorial) map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
+    if (!editorial && !studioMode) map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
     
     let fallbackTimer: number | undefined;
@@ -297,6 +304,7 @@ export default function InteractiveAmapComponent({
     let firstTileSeen = false;
     let fallbackTileSeen = false;
     const activateFallback = (message = '高德底图暂时不可达，已切换备用底图（Esri）') => {
+      if (studioMode && map.getContainer().dataset.studioBasemap === 'vector') return;
       if (tileFallbackRef.current) return;
       if (!styleReady) {
         setTileError(message);
@@ -512,12 +520,12 @@ export default function InteractiveAmapComponent({
   useEffect(() => { if (editorial?.globeRequest) setShow3DGlobe(true); }, [editorial?.globeRequest]);
   useEffect(() => {
     const map = mapInstance.current;
-    if (!mapLoaded || !map || !editorial) return;
+    if (!mapLoaded || !map || (!editorial && !studioMode)) return;
     for (const id of ['layer-normal', 'layer-fallback-normal', 'layer-fallback-osm']) {
       if (map.getLayer(id)) { map.setPaintProperty(id, 'raster-saturation', -.82); map.setPaintProperty(id, 'raster-contrast', -.12); }
     }
     for (const id of ['route-layer-casing', 'route-layer-inner']) if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', id.endsWith('inner') ? '#fffdf5' : routeAccent);
-  }, [routeAccent, mapLoaded, routeDataStr]);
+  }, [routeAccent, mapLoaded, routeDataStr, studioMode]);
 
   // ================= 3. 渲染专业级 2D 橙色导航路线与多节点视角缩放 =================
   useEffect(() => {
@@ -818,14 +826,19 @@ export default function InteractiveAmapComponent({
     setMapGeneration((generation) => generation + 1);
   };
 
+  const studioVector = useStudioBasemap(mapLoaded ? mapInstance.current : null, studioAtmosphere?.season, studioMode);
+  useStudioMap(mapLoaded ? mapInstance.current : null, studio, studioVector);
+
   return (
     <div className="map-visualizer-shell w-full h-full min-h-[320px] relative bg-slate-100 overflow-hidden">
       <div className="map-empty-surface absolute inset-0 pointer-events-none" aria-hidden="true" />
       <div ref={mapContainer} className="w-full h-full absolute inset-0" />
+      {studioMode && studioAtmosphere && mapLoaded && mapInstance.current && <StudioMapAtmosphere map={mapInstance.current} {...studioAtmosphere}/>}
+      {studioMode && studio && mapLoaded && mapInstance.current && <StudioMapInk map={mapInstance.current} options={studio} vector={studioVector}/>}
 
       {/* 👑 一块底图瓦片都没画出来时，用**离线示意图**兜底：不依赖网络，
           路线与编号仍然可读（之前这种情况就是一块空白）。 */}
-      {(!basemapPainted || tileError) && (
+      {!studioMode && (!basemapPainted || tileError) && (
         <RouteSchematicMap
           routes={activeNodes}
           scope={mapScope}
@@ -842,7 +855,7 @@ export default function InteractiveAmapComponent({
           小屏（<640px）动作条占满首行，控制面板退到第二行避免重叠。
           毛玻璃材质只包裹 .map-control-group-primary（spatial-capsule），
           其余按钮各自成独立药丸，避免整条底板被拉宽、换行后下方留出大片空白。 */}
-      {!editorial && <div className="map-control-dock absolute top-[8.5rem] left-4 right-auto sm:top-6 sm:left-[4.75rem] z-30 pointer-events-auto">
+      {!editorial && !studioMode && <div className="map-control-dock absolute top-[8.5rem] left-4 right-auto sm:top-6 sm:left-[4.75rem] z-30 pointer-events-auto">
         <div className="map-control-group map-control-group-primary spatial-capsule">
         <button
           onClick={() => setMapStyle(prev => prev === 'normal' ? 'satellite' : 'normal')}
@@ -987,6 +1000,7 @@ export default function InteractiveAmapComponent({
       </div>
 
       }
+      {studioMode && <div className="studio-zoom" role="group" aria-label="灵感地图缩放"><button aria-label="放大灵感地图" onClick={() => mapInstance.current?.zoomIn()}><Plus size={16}/></button><button aria-label="缩小灵感地图" onClick={() => mapInstance.current?.zoomOut()}><Minus size={16}/></button></div>}
       {editorial && <>
         <div className="editorial-map-tools" role="group" aria-label="地图操作">
           <button aria-label="放大地图" onClick={() => mapInstance.current?.zoomIn()}><Plus size={18} /></button>

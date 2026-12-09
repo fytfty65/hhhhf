@@ -22,8 +22,23 @@ from core.ttl_cache import AsyncTtlCache  # 分层 TTL 缓存（见 _risk_snapsh
 
 from api.agent import ExpertToolbox, OMNI_EVENTS_STREAM, RiskService, event_bus
 from api.risk_service import detect_risk_changes
+from core.studio_destination import discover_destination
 
 router = APIRouter()
+
+_studio_destination_cache = AsyncTtlCache(900, name="studio-destinations", max_entries=200)
+
+
+@router.post("/amap/destination")
+async def studio_destination(payload: Dict[str, Any]):
+    query = str(payload.get("query") or "").strip()
+    async def load():
+        return await discover_destination(query, ExpertToolbox())
+    result = await _studio_destination_cache.get_or_load(query, load)
+    # Provider errors and empty retrievals must be immediately retryable.
+    if not result.get("available") or not result.get("places"):
+        _studio_destination_cache.invalidate(query)
+    return result
 
 
 @router.post("/amap/poi")

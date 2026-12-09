@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-08",
+  "source": "Four watercolor images supplied by the user. Format conversion only; no generative edits, cropping or recoloring.",
+  "assets": [
+    {
+      "season": "spring",
+      "source": "codex-clipboard-58b89d67-7c0f-4e2d-a44f-6673fa9551e5.png",
+      "path": "public/studio/watercolor-v1/spring.webp"
+    },
+    {
+      "season": "summer",
+      "source": "codex-clipboard-d6249a05-126f-4ec7-b69c-ffb2ef6f485a.png",
+      "path": "public/studio/watercolor-v1/summer.webp"
+    },
+    {
+      "season": "autumn",
+      "source": "codex-clipboard-8b3ec726-287b-4a3a-92a2-ed44bf6c6318.png",
+      "path": "public/studio/watercolor-v1/autumn.webp"
+    },
+    {
+      "season": "winter",
+      "source": "codex-clipboard-c4826c27-cf99-433e-a64c-91671dd457e4.png",
+      "path": "public/studio/watercolor-v1/winter.webp"
+    }
+  ]
+}

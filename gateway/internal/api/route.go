@@ -257,6 +257,7 @@ func RegisterRoutes(r *gin.Engine) {
 		apiGroup.POST("/province/dynamic", handlers.ProvinceDynamicHandler)
 		apiGroup.POST("/province/click", handlers.ProvincePoiClickHandler)
 		apiGroup.GET("/amap/poi", handlers.AIRateLimitMiddleware(), handlers.AmapPoiSearchHandler)
+		apiGroup.GET("/amap/destination", handlers.AIRateLimitMiddleware(), handlers.StudioDestinationHandler)
 
 		// ==========================================
 		// 功能3：行程节点级协作批注（评论 / 回复 / 投票 / 历史）

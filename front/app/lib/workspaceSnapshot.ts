@@ -1,5 +1,7 @@
 'use client';
 
+import type { StudioDraft } from './planningStudio';
+
 // 视图快照：刷新页面后回到原来的位置，而不是被弹回大厅。
 // 只用 sessionStorage —— 同一个标签页刷新能恢复，关掉标签页后重新开始，
 // 避免把几天前的旧方案当成"当前行程"继续执行。
@@ -34,6 +36,8 @@ export type WorkspaceSnapshot = {
   workspaceLayer: WorkspaceLayerSnapshot;
   activeDayIndex: number;
   savedTripId?: string;
+  planningDraft?: StudioDraft;
+  planningNotes?: string;
   savedAt: number;
 };
 

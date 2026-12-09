@@ -2,6 +2,8 @@
 
 import JourneySeasonSelect from './JourneySeasonSelect';
 import JourneyPlanner from './JourneyPlanner';
+import PlanningStudio from './PlanningStudio';
+import type { StudioDraft } from '../lib/planningStudio';
 import WebGuide from './WebGuide';
 
 import dynamic from 'next/dynamic';
@@ -119,7 +121,7 @@ const FullRouteVisualizer = dynamic(
 );
 
 // ================= 工作区区域 =================
-export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, currentUser, initialDestination, initialIntent, onBack, roomVotes, onRoomVote, roomConnection = 'idle', roomRetryAttempt = 0, roomRetryDelayMs = 0, onRetryRoom, isHost = true, followHost = true, onFollowHostChange, onBroadcastPlan, roomComments = [], onNodeComment, onAckNodeComment }: { mode: string, role: string, roomCode: string, roomMembers: RoomMember[], currentUser: UserProfile, initialDestination?: string | null, initialIntent?: string | null, onBack: () => void, roomVotes: RoomVoteState, onRoomVote: (nodeName: string, vote: 'up' | 'down' | null) => void, roomConnection?: RoomConnectionState, roomRetryAttempt?: number, roomRetryDelayMs?: number, onRetryRoom?: () => void, isHost?: boolean, followHost?: boolean, onFollowHostChange?: (next: boolean) => void, onBroadcastPlan?: (payload: any) => void, roomComments?: RoomComment[], onNodeComment?: (nodeName: string, day: number | undefined, text: string) => boolean, onAckNodeComment?: (id: string, status: 'adopted' | 'dismissed') => void }) {
+export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, currentUser, initialDestination, initialIntent, onBack, roomVotes, onRoomVote, roomConnection = 'idle', roomRetryAttempt = 0, roomRetryDelayMs = 0, onRetryRoom, isHost = true, followHost = true, onFollowHostChange, onBroadcastPlan, onDraftChange, roomComments = [], onNodeComment, onAckNodeComment }: { mode: string, role: string, roomCode: string, roomMembers: RoomMember[], currentUser: UserProfile, initialDestination?: string | null, initialIntent?: string | null, onBack: () => void, roomVotes: RoomVoteState, onRoomVote: (nodeName: string, vote: 'up' | 'down' | null) => void, roomConnection?: RoomConnectionState, roomRetryAttempt?: number, roomRetryDelayMs?: number, onRetryRoom?: () => void, isHost?: boolean, followHost?: boolean, onFollowHostChange?: (next: boolean) => void, onBroadcastPlan?: (payload: any) => void, onDraftChange?: (role: string, intent: string) => void, roomComments?: RoomComment[], onNodeComment?: (nodeName: string, day: number | undefined, text: string) => boolean, onAckNodeComment?: (id: string, status: 'adopted' | 'dismissed') => void }) {
   // 刷新恢复：上一轮已经出过方案时，直接用快照进入决策页，不再退回诉求页重来。
   // 快照只在本标签页内有效，且目的地对不上时由 readWorkspaceSnapshot 丢弃。
   const [restoredSnapshot] = useState(() =>
@@ -295,6 +297,8 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   // persisted trip ID after saving. City names are display data, not IDs.
 
   // 👑 交互页内可实时切换的出行方式 / 偏好定位（与后端 user_preferences.mode / role 对齐）
+  const lastStudioIntent = useRef('');
+  const [studioDraft,setStudioDraft] = useState<StudioDraft | null>(restoredSnapshot?.planningDraft || null);
   const [activeMode, setActiveMode] = useState<string>(mode);
   const [activeRole, setActiveRole] = useState<string>(role);
   
@@ -304,7 +308,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   const [overviewDismissSignal, setOverviewDismissSignal] = useState(0);
   const [overviewNotificationHost, setOverviewNotificationHost] = useState<HTMLDivElement | null>(null);
 
-  const [userIntent, setUserIntent] = useState(initialIntent || (initialDestination ? `去${initialDestination}玩3天` : ''));
+  const [userIntent, setUserIntent] = useState(restoredSnapshot?.planningNotes ?? (initialIntent || (initialDestination ? `去${initialDestination}玩3天` : '')));
   // 规划结果与行程执行状态收敛到独立 Store（见 app/lib/stores）。
   // WebSocket 流式消息只负责往 Store 里写，页面组件不再逐个 useState。
   const {
@@ -544,6 +548,8 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       workspaceLayer,
       activeDayIndex,
       savedTripId,
+      planningDraft: studioDraft ?? undefined,
+      planningNotes: userIntent,
     });
   }, [
     phase,
@@ -558,6 +564,8 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     workspaceLayer,
     activeDayIndex,
     savedTripId,
+    studioDraft,
+    userIntent,
     currentUser?.id,
     roomCode,
     initialDestination,
@@ -1305,6 +1313,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       return;
     }
 
+    lastStudioIntent.current = intent;
     setIntentsReady(true);
     setPhase('deduction');
     setShowBlackboard(true); 
@@ -1685,7 +1694,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         user_preferences: {
           mode: activeMode,
           role: activeRole,
-          intent: userIntent,
+          intent: lastStudioIntent.current || userIntent,
           history_sequence: incrementalHistory,
           current_existing_route: dynamicRoutes,
           room_members: roomMembers.map((m: any) => ({
@@ -1738,7 +1747,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     const save = async () => {
     try {
       setApiError(null);
-      savedTripRef.current = await savePlannerTrip(savedTripRef.current, { user_id: currentUser.id, title, dest_city: cityName, content, days: savedDays.length, travelers: roomMembers.length > 0 ? roomMembers.length : 1 });
+      savedTripRef.current = await savePlannerTrip(savedTripRef.current, { user_id: currentUser.id, title, dest_city: cityName, content, days: savedDays.length, travelers: studioDraft?.travelers || (roomMembers.length > 0 ? roomMembers.length : 1) });
       setSavedTripId(savedTripRef.current);
       setTripSaved(true);
       setTimeout(() => setTripSaved(false), 1800);
@@ -2025,6 +2034,17 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
 
   const runtimeModels = Array.isArray(runtimeHealth?.models) ? runtimeHealth.models : [];
   const runtimeStatusLabel = (status: string) => status === 'healthy' ? '运行正常' : status === 'rollback_required' ? '已触发回滚' : '样本不足';
+
+  if (['drafting', 'deduction'].includes(phase)) return <PlanningStudio
+    initialDraft={studioDraft} onConfigurationChange={setStudioDraft} roomConnected={roomConnection === 'connected'}
+    initialDestination={targetCityInfo?.name || initialDestination} userIntent={userIntent} setUserIntent={setUserIntent}
+    activeMode={activeMode} activeRole={activeRole} onModeChange={setActiveMode} onRoleChange={setActiveRole}
+    roomCode={roomCode} members={roomMembers} user={currentUser} connected={wsConnected} followsHost={memberFollowsHost}
+    onDraftChange={onDraftChange} onBack={onBack} onSubmit={intent => { lastStudioIntent.current = intent; handleSubmitIntent(intent); }}
+    generating={phase === 'deduction'} error={deductionError || apiError} timedOut={deductionTimeout}
+    elapsed={deductionElapsedSeconds} latestLog={streamedText ? humanReadableLogs.split('\n').filter(Boolean).pop() : undefined}
+    onRetry={handleRetryDeduction} onCancel={handleCancelDeduction} onReset={handleResetIntent} onReconnect={onRetryRoom}
+  />;
 
   return (
     <motion.div key="workspace-root" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="journey-workspace relative h-screen w-full bg-white flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden font-sans text-slate-800">
