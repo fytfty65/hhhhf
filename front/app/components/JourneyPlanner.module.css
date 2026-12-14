@@ -256,3 +256,79 @@
 .transferTimes strong {margin:0;border-left:1px solid color-mix(in srgb,var(--accent) 30%,transparent);padding-left:11px;line-height:1.4}
 .dayStart p {font-size:12px;line-height:1.7;color:var(--muted);border-top:1px dashed color-mix(in srgb,var(--accent) 20%,transparent);margin-top:9px;padding-top:7px}
 .dayStart p:first-child {margin:0;border:0;padding:0}
+
+.planner .overviewLink,.planner .backDay{display:inline-flex;align-items:center;gap:6px;border-radius:20px;font-size:12px;padding:7px 12px;background:var(--paper);color:var(--accent);border:1px solid var(--line);white-space:nowrap}
+.cover .overviewLink{position:absolute;top:14px;right:14px;background:#17282e75;color:white;border:1px solid #ffffff66;backdrop-filter:blur(12px)}
+.cover .overviewLink:hover{background:#17282ec9}
+.cover .coverCaption{display:none}
+.mapHeading .overviewLink{margin-left:auto}
+.mapHeading h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mapTitle .backDay{margin-top:8px}
+.journal .dayHeading{flex-wrap:wrap;gap:5px;padding-inline:18px}
+.journal .dayHeading>button{text-decoration:none;padding-block:6px}
+.stopRow{display:flex;align-items:center;gap:5px;border-radius:14px;padding-right:10px}
+.stopRow .stopButton{min-width:0;flex:1;padding-block:13px}
+.stopRow .stopButton:hover,.timeline>li[data-selected=true] .stopRow .stopButton{background:transparent}
+.timeline>li[data-selected=true] .stopRow,.stopRow:hover{background:var(--accent-soft)}
+.timeline>li[data-selected=true] .stopRow{border-radius:14px 14px 0 0}
+.stopRow .swap,.notice button{display:inline-flex;align-items:center;justify-content:center;gap:4px;border-radius:18px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--accent) 20%,transparent);background:var(--paper);font-size:12px;font-weight:500;white-space:nowrap;color:var(--accent);flex:none}
+.stopRow .swap:hover{background:var(--accent);color:white}
+.stopRow[data-hotel=true],.timeline>li[data-selected=true] .stopRow[data-hotel=true]{background:linear-gradient(114deg,color-mix(in srgb,var(--accent) 50%,#121b2d),color-mix(in srgb,var(--accent) 85%,#182638));color:#fff}
+.stopRow[data-hotel=true] :is(.stopTime,.stopTime span,.stopMeta,.stopButton){color:inherit}
+.stopRow[data-hotel=true] .stopTime,.stopRow[data-hotel=true] .stopMeta{color:#ffffffce}
+.stopRow[data-hotel=true] .stopNumber{background:#ffffff1f!important;border-color:#ffffff75;color:white}
+.stopRow .stopCopy>strong{overflow-wrap:anywhere}
+.stopRow .stopTime{flex-wrap:wrap;gap:5px 8px;font-variant-numeric:tabular-nums}
+.stopRow .photo{width:46px;height:55px}
+.timeline .stayNote{margin:0;padding:12px 14px;border-radius:0 0 12px 12px}
+.timeline .stopRow:has(+.stayNote){border-radius:14px 14px 0 0}
+.dayStart>span+strong{margin-top:8px}
+.journal .journalFooter button:first-child{gap:7px;min-width:0}
+.journal .journalFooter strong{font-size:17px;color:var(--accent);font-variant-numeric:tabular-nums}
+.checklist{display:grid;gap:10px;padding:18px 0;border-block:1px solid var(--line);font-size:13px}
+.checklist label,.checklist button{display:flex;align-items:center;gap:9px;cursor:pointer}
+.checklist label:has(:checked){color:var(--muted);text-decoration:line-through}
+.checklist input{accent-color:var(--accent);width:15px;height:15px}
+.checklist button{color:var(--accent);font-size:13px;margin-top:4px}
+.planner .notice{overflow-wrap:anywhere;max-width:min(500px,90vw)}
+.planner .notice button{width:auto;height:auto;flex-shrink:0;padding:6px}
+.handle{display:none}
+.shareMenu button+button{margin-top:7px}
+@media(max-width:760px){
+ .planner[data-view=split] .mapCanvas{opacity:1}
+ .planner[data-view=split] .content{transition:top .22s ease-in-out}
+ .planner[data-view=split] .content[data-height=half]{top:max(150px,32dvh)}
+ .planner[data-view=split] .content[data-height=low]{top:calc(100dvh - 117px)}
+ .planner[data-view=split] .content[data-height=low] .journal>*:not(.handle){display:none}
+ .planner[data-view=split] .content[data-height=low] .handle{height:100%;font-size:14px}
+ .planner[data-view=split] .handle{display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--accent);font-size:11px;gap:4px;height:34px;flex-shrink:0;touch-action:none}
+ .handle i{display:block;height:3px;width:38px;border-radius:4px;background:var(--line)}
+ .planner[data-view=split] .cover{height:68px;margin:0 10px;border-radius:13px}
+ .planner[data-view=split] .coverCopy{left:14px;right:112px;bottom:9px}
+ .planner[data-view=split] .coverCopy h1{font-size:19px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin:0 0 4px}
+ .planner[data-view=split] .coverCopy>div{font-size:11px;gap:7px}
+ .planner[data-view=split] .coverCopy>p,.planner[data-view=split] .coverCopy>div i:last-of-type{display:none}
+ .planner[data-view=split] .cover .overviewLink{top:18px;right:9px}
+ .planner .dayHeading>button{font-size:11px}
+ .planner .journalFooter{padding:10px 15px}
+ .journal .dayHeading{padding:5px 13px 10px}
+ .planner .tabs>button{padding:10px 0}
+ .planner .dayPicker{margin-block:5px}
+ .timeline .stopDetails{padding-left:14px}
+ .mapTitle .mapHeading{display:flex;gap:7px}
+ .planner .stopRow .swap{padding:8px;min-height:34px}
+ .planner .stopRow .stopButton{padding-right:0;gap:7px}
+ .stopRow .photo{display:none}
+}
+@media(max-width:365px),(max-width:760px) and (max-height:740px){
+ .planner .journalFooter button,.planner .journalFooter span{font-size:11px}
+ .planner .dayHeading>span{display:none}
+ .planner .journal .timeline{padding-inline:10px}
+ .planner .stopRow .swap{font-size:11px}
+ .planner[data-view=split] .content[data-height=half]{top:max(133px,25dvh)}
+ .planner[data-view=split] .coverCopy>div{display:none}
+ .planner[data-view=split] .coverCopy{bottom:16px}
+ .planner[data-view=split] .coverCopy h1{font-size:17px}
+ .planner .mapHeading span{display:none}
+}
+@media(prefers-reduced-motion:reduce){.planner[data-view=split] .content{transition:none}}

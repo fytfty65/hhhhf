@@ -7,7 +7,12 @@ export const STUDIO_TRANSPORT = {
 } as const;
 export const STUDIO_STYLES = ['寻味探索', '悠闲慢游', '人文古迹', '自然风光'] as const;
 export type StudioPin = { name: string; lnglat: [number, number]; note: string; style: string; selected?: boolean; companions?: string[]; outline?: [number, number][] };
-export type StudioDraft = { city: string; days: number; date: string; travelers: number; party: string; transport: Transport | Transport[]; styles: string[]; weights: Record<string, number>; pins: string[] };
+export type JourneyEdit = {action:'swap'|'shorter'|'later'|'break'|'booked'|'restore'; day:number; index:number; name?:string; search?:string};
+export type TripOptions = {
+  departure?:string; pace?:'relaxed'|'steady'|'deep'|'fast'; returnBy?:string; budget?:number; intercity?:string;
+  stay?:{habit?:string; address?:string; kind?:string; area?:string; needs?:string; rooms?:number; nightly?:number};
+};
+export type StudioDraft = { options?:TripOptions; city: string; days: number; date: string; travelers: number; party: string; transport: Transport | Transport[]; styles: string[]; weights: Record<string, number>; pins: string[] };
 // Editorial inspiration locations, not live recommendations or verified businesses.
 const chengdu: StudioPin[] = [
   { name:'奎星楼街', lnglat:[104.0526,30.6704], note:'街巷寻味', style:'寻味探索' },
@@ -47,17 +52,26 @@ export function studioPreferences(draft?: StudioDraft | null) {
     transport_modes: studioTransport(draft.transport).modes,
     start_date: draft.date || undefined,
     trip_days: draft.days,
+    journey_options: { ...draft.options, travelers: draft.travelers },
   } : {};
 }
 
 export function buildStudioIntent(d:StudioDraft, notes:string) {
   const travel = studioTransport(d.transport);
+  const { stay, departure, pace, intercity, returnBy, budget } = d.options ?? {};
+  const paceLabels = {relaxed:'松弛度假',steady:'舒适漫游',deep:'深度探索',fast:'高效打卡'};
   const total = d.styles.reduce((sum,s)=>sum+(d.weights[s] ?? 5),0) || 1;
   return [
     `本次确认目的地：${d.city.trim()}，计划游玩${d.days}天，${d.travelers}人同行（${d.party}）。目的地、天数和人数以本次确认为准。`,
     d.date ? `出发日期：${d.date}。` : '',
     `市内出行：${travel.label}，按路程灵活搭配。市内活动参考半径约${travel.radius}公里，实际可达性以道路和交通为准。`,
-    d.days > 1 ? '除非我另有住宿安排，每晚请推荐末站附近的住处，可以连住。次日从住处出发，预留转场时间，路远时减少游玩安排。' : '',
+    departure ? '最早出发时间 '+departure : '',
+    returnBy ? '最后一天请在 '+returnBy+' 之前结束游玩，留出返程时间。' : '',
+    pace ? '旅行节奏 '+paceLabels[pace] : '',
+    intercity ? '跨城优先考虑'+intercity+'，请注明需要确认的班次。' : '',
+    budget ? '总预算 '+budget+' 元。' : '',
+    d.days > 1 ? (stay?.habit==='自行安排' ? '住宿自理' : stay?.habit==='已订好' ? '住宿按我填写的住处安排。' : '除非我另有住宿安排，每晚请推荐末站附近的住处，可以连住。次日从住处出发，预留转场时间，路远时减少游玩安排。') : '',
+    d.days>1 && stay && stay.habit!=='自行安排' ? ['住宿偏好', stay.kind, stay.area, stay.habit, stay.needs, (stay.rooms||1)+'间房',stay.nightly?'每晚每间预留'+stay.nightly+'元':''].filter(Boolean).join(' · '):'',
     `旅行风格：${d.styles.map(s=>`${s} ${Math.round((d.weights[s]??5)/total*100)}%`).join('、') || '均衡体验'}。`,
     d.pins.length ? `想去的地方：${d.pins.join('、')}。请核对开放情况并优先安排。` : '',
     notes.trim() ? `旅行心愿：${notes.trim()}` : '',

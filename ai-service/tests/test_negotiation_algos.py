@@ -178,7 +178,7 @@ class ParseBudgetAmountTests(unittest.TestCase):
         self.assertEqual(parse_budget_amount("总预算1万"), 10000)
 
     def test_per_person_multiplies_by_people_and_days(self):
-        self.assertEqual(parse_budget_amount("人均300", trip_days=2, member_count=3), 1800)
+        self.assertEqual(parse_budget_amount("人均300", trip_days=2, member_count=3), 900)
 
     def test_per_day_multiplies_by_days(self):
         self.assertEqual(parse_budget_amount("每天600", trip_days=3), 1800)

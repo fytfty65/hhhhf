@@ -92,6 +92,8 @@ from core.poi_pool import (
 # 行程配比口径（用户明确的口味）：默认自然=人文各半并穿插美食/住宿；自然景观只算景区
 # （城市公园另算一档）；用户明确说了就加权。纯函数在 core/route_composition，便于单测。
 from core.journey_continuity import finish_itinerary, preferences as journey_preferences
+from core.journey_edits import NoChange, edit_journey
+from core.journey_wishes import options as journey_options, read_wishes, number as bounded_number
 from core.route_composition import (
     clamp_targets_by_supply,
     composition_audit,
@@ -2214,6 +2216,7 @@ class ExpertToolbox:
                     for i, d in enumerate(casts[:3]):
                         forecast.append({
                             "day": f"Day {i + 1}",
+                            "date": d.get("date"), "city": wdata["forecasts"][0].get("city") or city,
                             "text": str(d.get("dayweather") or "暂无供应商数据"),
                             "temp": f"{d.get('nighttemp', '')}~{d.get('daytemp', '')}°C"
                         })
@@ -2737,11 +2740,9 @@ async def run_negotiate(msg: GatewayMessage):
 
     room_members = user_prefs.get("room_members", [])
     if not isinstance(room_members, list) or len(room_members) == 0:
-        room_members = [
-            {"id": "u1", "name": "Felix (主控)", "role": role, "intent": intent_str or "常规游览体验"},
-            {"id": "u2", "name": "Alice", "role": "视觉体验", "intent": "探访城市核心商圈与地标，拍照出片"},
-            {"id": "u3", "name": "Bob", "role": "休闲漫步", "intent": "步调宽松，安排特色茶社或公园慢游"}
-        ]
+        room_members = [{"id": msg.user_id, "name": "旅行发起人", "role": role, "intent": intent_str}]
+    wishes = read_wishes(user_prefs)
+    options = journey_options(user_prefs)
 
     full_text_context = " | ".join(history_sequence) + " " + intent_str + " " + " ".join([str(m.get("intent", "")) for m in room_members if isinstance(m, dict)])
 
@@ -2818,9 +2819,12 @@ async def run_negotiate(msg: GatewayMessage):
     print(f"🎯 [天数解析] 解析到 trip_days={trip_days} | 上下文: {full_text_context[:160]!r}", flush=True)
 
     # 2. 👑 提升单日节点密度：标准提升到 5 个丰富节点（早茶、上午景点、午餐、午后景点、晚间美食、夜间住宿）
-    count_match = re.search(r'(?:每天|日|一天|每日)(\d+)[个处条项点]', full_text_context)
+    count_match = re.search(r'(?:每天|每日|一天|日)\s*(\d{1,2})\s*(?:个|处|条|项|站|点位|景点)', intent_str)
     # 深度探索默认提高白天节点密度；显式“每天 N 个”仍优先遵循用户约束。
     target_daily_count = int(count_match.group(1)) if count_match else (6 if role == "深度探索" else 5)
+
+    if not count_match and wishes["pace"]:
+        target_daily_count = {"relaxed": 3, "steady": 4, "deep": 5, "fast": 6}[wishes["pace"]]
 
     # 3. 城市识别与锁定
     candidate_city = ""
@@ -2940,6 +2944,19 @@ async def run_negotiate(msg: GatewayMessage):
 
     # 明确写下了目的地却解析不出来 → 显式失败，不再拿兜底城市出一份不相干的方案。
     # 注意：必须发生在缓存/种子命中之前，否则旧缓存会把错误目的地"救活"。
+    if options.get("edit"):
+        async def change_stream():
+            try:
+                changed = await edit_journey(user_prefs, trip_days, target_city, toolbox)
+            except NoChange as exc:
+                yield json.dumps({"type": "journey_edit_error", "payload": str(exc)}, ensure_ascii=False) + "\n"
+                return
+            except Exception:
+                yield json.dumps({"type": "journey_edit_error", "payload": "这次没能调整，原行程已保留。请稍后再试。"}, ensure_ascii=False) + "\n"
+                return
+            yield json.dumps({"type": "final_route", "payload": changed}, ensure_ascii=False) + "\n"
+        return StreamingResponse(change_stream(), media_type="application/x-ndjson")
+
     explicit_destination = _pick_explicit_destination(payload, intent_str)
     coord = await toolbox.get_coordinates(target_city)
     if explicit_destination and (
@@ -3001,8 +3018,10 @@ async def run_negotiate(msg: GatewayMessage):
     luxury_keywords = ["1万", "万元", "10000", "预算充足", "不差钱", "高档", "高端", "豪华", "五星", "奢华", "享受", "品质", "好看", "商圈"]
     is_luxury = any(kw in full_text_context.lower() for kw in luxury_keywords)
 
-    _member_count = len([m for m in room_members if isinstance(m, dict)]) or 1
-    _exact_budget = parse_budget_amount(full_text_context, trip_days=trip_days, member_count=_member_count)
+    _member_count = bounded_number(options.get("travelers"), limit=30) or len([m for m in room_members if isinstance(m, dict)]) or 1
+    _exact_budget = parse_budget_amount(intent_str, trip_days=trip_days, member_count=_member_count) or wishes["budget"]
+    if not _exact_budget and is_refinement:
+        _exact_budget = parse_budget_amount(" | ".join(history_sequence), trip_days, _member_count)
 
     if _exact_budget:
         budget_mode = "EXACT_AMOUNT"
@@ -3014,17 +3033,17 @@ async def run_negotiate(msg: GatewayMessage):
         budget_mode = "VALUE_COST_EFFECTIVE"
         total_calc_budget = trip_days * 350
 
+    # Defaults guide ranking internally only. They are not a quote or an expense.
+    stay_reserve = wishes["nightly"] * wishes["rooms"] * max(0, trip_days - 1)
     hotel_budget = round(total_calc_budget * 0.45)
-    dining_budget = round(total_calc_budget * 0.30)
-    ticket_budget = round(total_calc_budget * 0.15)
-    traffic_budget = total_calc_budget - hotel_budget - dining_budget - ticket_budget
 
     budget_breakdown_payload = {
         "budget_mode": budget_mode,
-        "total_budget": total_calc_budget,
-        "daily_avg": round(total_calc_budget / trip_days),
+        "total_budget": _exact_budget or None,
+        "daily_avg": round(_exact_budget / trip_days) if _exact_budget else None,
         "member_count": _member_count,
-        "hotel": hotel_budget, "dining": dining_budget, "ticket": ticket_budget, "traffic": traffic_budget
+        "hotel": stay_reserve or None, "nightly": wishes["nightly"], "rooms": wishes["rooms"],
+        "dining": None, "ticket": None, "traffic": None
     }
 
     # —— 🚀 LLM 语义缓存层：命中时秒回，跳过完整推理 ——
@@ -3053,8 +3072,16 @@ async def run_negotiate(msg: GatewayMessage):
         ),
     ])
 
-    async def finish_route(data, hotel_pool):
-        await finish_itinerary(data, trip_days, user_prefs, hotel_pool, toolbox, target_city, feedback_exclude_names)
+    async def finish_route(data, hotel_pool, places=()):
+        await finish_itinerary(data, trip_days, user_prefs, hotel_pool, toolbox, target_city, feedback_exclude_names, places)
+        for option in [data, *(data.get("plan_variants") or [])]:
+            if isinstance(option, dict) and option.get("route"):
+                first = option["route"][0]
+                first["trip_budget"] = _exact_budget or None
+                first["stay_reserve"] = stay_reserve
+                first["trip_travelers"] = _member_count
+                first["trip_start"] = user_prefs.get("start_date") or ""
+                first["self_stay"] = option.get("continuity", {}).get("own_stay", False)
 
     async def cached_stream(cached_payload: dict):
         cb = cached_payload.get("budget_breakdown") or budget_breakdown_payload
@@ -3104,7 +3131,9 @@ async def run_negotiate(msg: GatewayMessage):
                 exclude_names=feedback_exclude_names,
             )
             continuity = (cached_hit.get("final_data") or {}).get("continuity") or {}
-            cache_ok = (bool(_cache_decision.get("reusable"))
+            cache_ok = (bool(_cache_decision.get("reusable")) and not wishes["orders"]
+                        and not wishes["stay"]["address"]
+                        and (cached_hit.get("budget_breakdown") or {}).get("total_budget") == (_exact_budget or None)
                         and not continuity.get("missing_nights") and not continuity.get("empty_days")
                         and all(continuity.get(k) == v for k, v in journey_preferences(user_prefs).items()))
             if cache_ok:
@@ -3849,7 +3878,7 @@ async def run_negotiate(msg: GatewayMessage):
             from core.rollinggo_mcp import search_hotels as _supplier_search_hotels
 
             _hotel_nights = max(1, trip_days - 1)
-            _nightly_cap = round(float(hotel_budget) / _hotel_nights) if hotel_budget else None
+            _nightly_cap = wishes["nightly"] or round(float(hotel_budget) / (_hotel_nights * wishes["rooms"])) or None
             _supplier_hotels = await _supplier_search_hotels(
                 target_city,
                 check_in=str(user_prefs.get("start_date") or ""),
@@ -5255,12 +5284,9 @@ async def run_negotiate(msg: GatewayMessage):
                 _pref_flags.append("应包含核心商圈/步行街购物体验")
             preference_instruction = ("；".join(_pref_flags) + "。") if _pref_flags else "每天均衡穿插风景区、特色美食与文化地标，并安排舒适住宿。"
 
-            if budget_mode == "EXACT_AMOUNT":
-                summary_desc = f"已按您的预算诉求【¥{total_calc_budget}】为【{target_city}】{trip_days}天行程精算排布：覆盖完整 {trip_days} 天，每日 {actual_daily_count} 个文旅节点，花销严格控制在预算内。"
-            elif is_luxury:
-                summary_desc = f"已为您开启【{target_city}】{trip_days}天团队臻选奢华行程，预估总消费{total_calc_budget}元：覆盖完整 {trip_days} 天，每日精细规划 {actual_daily_count} 个文旅节点，匹配核心商圈、特色正餐与高端度假住宿。"
-            else:
-                summary_desc = f"已为您匹配【{target_city}】{trip_days}天高性价比精算路线，预估总花销{total_calc_budget}元（日均约{round(total_calc_budget/trip_days)}元）：覆盖完整 {trip_days} 天，每日精细规划 {actual_daily_count} 个文旅节点，平衡美食打卡与文化慢游。"
+            summary_desc = f"{target_city} · {trip_days} 天行程。住宿与交通请在出发前核对。"
+            if _exact_budget:
+                summary_desc += f"你的预算为 ¥{_exact_budget}，未确认的费用另计。"
 
             # 👑 构成策略 → 提示词硬规则：目标值由"目的地 + 偏好 + 二次增量"推导（不是写死的），
             # 让模型第一轮就按它排，而不是全靠事后 gate + 自动补点去救。
@@ -5332,6 +5358,8 @@ async def run_negotiate(msg: GatewayMessage):
 【本次目标配比（软约束，但**不要为凑数硬塞**）】:
 {composition_hint}
 {_province_scope_rules}
+用户明确的出发时间及先后顺序优先于默认日程，按天落实，@food 表示附近的餐厅。不能满足时给出冲突原因。
+约束（分钟从午夜起算）：{json.dumps(wishes, ensure_ascii=False)}
 
 【候选文旅 POI 底座数据 (已附带标准预估花销)】:
 {json.dumps(prompt_pool_data, ensure_ascii=False)}
@@ -5763,7 +5791,7 @@ async def run_negotiate(msg: GatewayMessage):
                     "optimization_audit": optimization_audit,
                     "fairness": fairness_report(syn_routes, room_members),
                 }
-                await finish_route(final_data, cleaned_hotels)
+                await finish_route(final_data, cleaned_hotels, [*unique_attractions, *unique_foods])
                 if _fallback_area_report:
                     final_data["out_of_area_coordinates"] = _fallback_area_report
                 # 兜底路线同样清理"暂无供应商数据"占位：降级模式的界面不该更吵。
@@ -9449,7 +9477,7 @@ async def run_negotiate(msg: GatewayMessage):
                     except Exception as _normalize_exc:  # 失败不影响出方案
                         print(f"⚠️ [顺序对齐] 失败，保留原顺序: {_normalize_exc}", flush=True)
 
-                    await finish_route(final_data, cleaned_hotels)
+                    await finish_route(final_data, cleaned_hotels, [*unique_attractions, *unique_foods])
                     llm_routes = final_data["route"]
 
                     # 👑 出稿前把「每日密度」按**最终路线**重算一次（2026-10-05 实测发现）：
