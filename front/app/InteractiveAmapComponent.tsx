@@ -141,7 +141,7 @@ interface MapProps {
   trafficInfo?: any; // 👑 高德实时路况
   onExit?: () => void;
   onWakeAgent?: () => void;
-  editorial?: { view: 'split' | 'theater' | 'roadbook'; season: 'spring' | 'summer' | 'autumn' | 'winter'; globeRequest: number };
+  editorial?: { view: 'split' | 'theater' | 'roadbook'; season: 'spring' | 'summer' | 'autumn' | 'winter'; globeRequest: number; sheet?: 'low' | 'half' | 'full' };
 }
 
 export default function InteractiveAmapComponent({
@@ -178,6 +178,13 @@ export default function InteractiveAmapComponent({
       const top = mobile ? (height <= 740 ? 286 : 336) : 300;
       const side = mobile ? 50 : 110;
       return { top: Math.min(top, height * .41), bottom: Math.min(mobile ? 335 : 300, height * .45), left: side, right: side };
+    }
+    if (width < 761 && editorial.view === 'split') {
+      if (editorial.sheet === 'low') return { top: 162, bottom: 145, left: 45, right: 45 };
+      // Put the pin above the mobile sheet, accounting for the label above the anchor.
+      const compact = height <= 740 || width <= 365;
+      const visible = Math.max(compact ? 133 : 150, height * (compact ? .25 : .32));
+      return { top: Math.min(198, visible - 16), bottom: height - visible + 6, left: 45, right: 45 };
     }
     if (width < 761) return { top: Math.min(260, height * .35), right: 45, bottom: 180, left: 45 };
     return { top: 165, right: 100, bottom: 100, left: editorial.view === 'split' ? Math.min(480, Math.max(width * .33, 390)) + 70 : 100 };
@@ -689,7 +696,7 @@ export default function InteractiveAmapComponent({
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       map.off('styledata', onStyleData);
     };
-  }, [routeDataStr, actualPathStr, phase, mapLoaded, editorial?.view]);
+  }, [routeDataStr, actualPathStr, phase, mapLoaded, editorial?.view, editorial?.sheet]);
 
   // ================= 4. 点击景点智能平移 (FlyTo)：透视档自动带 2.5D 运镜 =================
   const lastFocus = useRef<{ index: number | null; route: string } | null>(null);
@@ -698,7 +705,8 @@ export default function InteractiveAmapComponent({
     const previous = lastFocus.current;
     lastFocus.current = { index: selectedPoiIndex, route: routeDataStr };
     // First display and a change of day should show every stop, not zoom into stop 1.
-    if (editorial && (!previous || previous.route !== routeDataStr)) return;
+    const focusSheet = editorial?.view === 'split' && editorial.sheet === 'half' && (mapContainer.current?.clientWidth || 1200) < 761;
+    if (editorial && !focusSheet && (!previous || previous.route !== routeDataStr || previous.index === selectedPoiIndex)) return;
 
     const targetLngLat = activeNodes[selectedPoiIndex]?.lnglat;
     if (validLngLat(targetLngLat)) {
@@ -708,11 +716,12 @@ export default function InteractiveAmapComponent({
         zoom: 15,
         pitch: perspectiveRef.current ? 55 : 0,
         bearing: perspectiveRef.current ? (selectedPoiIndex % 2 === 0 ? 18 : -18) : 0,
+        ...(matchMedia('(prefers-reduced-motion: reduce)').matches ? { duration: 0 } : {}),
         speed: 1.2,
         curve: 1.4
       });
     }
-  }, [selectedPoiIndex, mapLoaded, routeDataStr]);
+  }, [selectedPoiIndex, mapLoaded, routeDataStr, editorial?.sheet, editorial?.view]);
 
   // ================= 5. Marker 2.5D 立柱图钉与悬停信息牌 =================
   // 重建治理：Marker 只随路线数据（markersDataStr）创建/销毁一次；选中与悬停

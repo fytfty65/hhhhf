@@ -130,23 +130,47 @@ def parse_clock(value: Any) -> Optional[int]:
     return total if 0 <= total < 24 * 60 else None
 
 
+def opening_intervals(value: Any, weekday: Optional[int] = None) -> List[Tuple[int, int]]:
+    """Minutes since midnight. [(0, 0)] denotes a known closure, [] unknown."""
+    text = str(value or "").replace("：", ":").replace("星期", "周").replace("礼拜", "周")
+    text = re.sub(r"周天", "周日", text)
+    if not text or "暂无" in text or "未知" in text:
+        return []
+    clock = r"(?:[01]?\d|2[0-3]):[0-5]\d"
+    sep = r"\s*[-—–~～至到]\s*"
+    weekly = r"周([一二三四五六日])(?:" + sep + r"周?([一二三四五六日]))?"
+    result = []
+    applicable = True
+    ranges = list(re.finditer(weekly, text))
+    if weekday is not None and ranges:
+        # Select only matching weekday clauses; a general interval may precede a closure.
+        parts = [text[:ranges[0].start()]]
+        labels = "一二三四五六日"
+        for i, m in enumerate(ranges):
+            start = labels.index(m[1])
+            end = labels.index(m[2] or m[1])
+            if (weekday - start) % 7 <= (end - start) % 7:
+                fragment = text[m.end():ranges[i+1].start() if i+1 < len(ranges) else None]
+                if re.search(r"闭馆|休馆|不开放|闭园|休息|歇业", fragment) and not re.search(clock, fragment):
+                    return [(0, 0)]
+                parts.append(fragment)
+        applicable = len(parts) > 1 or bool(re.search(clock, parts[0]))
+        text = " ".join(parts)
+    if not applicable:
+        return [(0, 0)] if len(ranges) and re.search(clock, str(value)) else []
+    for m in re.finditer(r"(" + clock + ")" + sep + r"(" + clock + r"|24:00)", text):
+        start = parse_clock(m[1])
+        end = 1440 if m[2] == "24:00" else parse_clock(m[2])
+        if start is not None and end is not None and start != end:
+            result.append((start, end if end > start else 1440))
+    if not result and re.fullmatch(clock, text.strip()):
+        result.append((parse_clock(text.strip()) or 0, DAY_END_MIN))
+    return sorted(result)
+
+
 def parse_open_window(value: Any) -> Optional[Tuple[int, int]]:
-    """从开放时间文本里取第一段 HH:MM-HH:MM（或 HH:MM 起）。解析不到返回 None。"""
-    if value is None:
-        return None
-    text = str(value)
-    if "暂无" in text or "未知" in text or not text.strip():
-        return None
-    times: List[int] = []
-    for token in text.replace("～", "-").replace("~", "-").replace("—", "-").split("-"):
-        parsed = parse_clock(token.strip())
-        if parsed is not None:
-            times.append(parsed)
-    if len(times) >= 2:
-        return times[0], times[1]
-    if len(times) == 1:
-        return times[0], DAY_END_MIN
-    return None
+    windows = opening_intervals(value)
+    return windows[0] if windows else None
 
 
 def nodes_of(plan: Any, *, copy: bool = True) -> List[Dict[str, Any]]:
@@ -377,19 +401,15 @@ def check_hard_constraints(
     for node in nodes:
         clock = parse_clock(node.get("time"))
         raw = node.get("open_time")
-        window = parse_open_window(raw)
-        if window is None:
+        windows = opening_intervals(raw)
+        if not windows:
             unverifiable.append(
                 {"code": "open_time_missing", "detail": f"「{node_name(node)}」开放时间未核实（{raw or '缺失'}）"}
             )
             continue
         if clock is None:
             continue
-        open_min, close_min = window
-        if close_min < open_min:  # 跨零点营业
-            inside = clock >= open_min or clock <= close_min
-        else:
-            inside = open_min <= clock <= close_min
+        inside = any(start <= clock <= end for start, end in windows)
         if not inside:
             failures.append(
                 {

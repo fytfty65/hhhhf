@@ -1,0 +1,32 @@
+.veil{position:absolute;inset:0;display:grid;place-items:center;z-index:40;background:#1721264a;backdrop-filter:blur(7px);padding:14px}
+.dismiss{position:absolute;inset:0;background:transparent}
+.sheet{position:relative;background:var(--paper);border-radius:24px;padding:0 24px 24px;box-shadow:0 18px 68px #13211b26;width:min(100%,490px);max-height:88dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;color:var(--ink)}
+.sheet header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--paper);padding:21px 0 16px;z-index:1}
+.sheet header button{display:grid;place-items:center;border-radius:50%;width:34px;height:34px;background:var(--accent-soft);color:var(--accent)}
+.sheet header h2{font-size:24px}
+.target{padding:20px;background:linear-gradient(125deg,var(--accent-soft),color-mix(in srgb,var(--accent-soft) 24%,var(--paper)));border:1px solid color-mix(in srgb,var(--accent) 12%,transparent);border-radius:17px;overflow-wrap:anywhere}
+.target small{color:var(--accent);font-size:12px;letter-spacing:1px}
+.sheet h3,.budget h3{font:500 21px/1.5 'Noto Serif SC',serif;margin:6px 0}
+.sheet p,.budget p{font-size:12px;color:var(--muted);line-height:1.8;margin-top:7px}
+.sheet label,.budget label{display:block;font-size:13px;margin:20px 0 10px}
+.sheet input,.budget input{display:block;margin-top:9px;border:1px solid var(--line);width:100%;border-radius:12px;padding:12px;background:var(--paper);color:var(--ink);font:inherit}
+.sheet .action,.budget .action,.sheet .link{display:flex;align-items:center;justify-content:center;gap:9px;font-size:14px;width:100%;border-radius:24px;padding:13px;background:var(--accent);color:white;margin-top:16px}
+.sheet .link{color:var(--accent);background:transparent;margin-top:6px}
+.sheet nav,.links{display:flex;gap:10px;margin:14px 0 0;flex-wrap:wrap}
+.links button,.sheet nav button{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--accent);padding:8px 12px;border-radius:20px;background:var(--paper)}
+.sheet nav button[aria-pressed=true]{background:var(--accent);color:white}
+.sheet .day{display:grid;grid-template-columns:34px minmax(0,1fr) 16px;align-items:center;gap:7px;width:100%;text-align:left;padding:15px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.day b{font:500 20px Georgia,serif;color:var(--accent);align-self:start}
+.day small,.day em{display:block;color:var(--muted);line-height:1.65;font-size:12px;margin-top:5px;font-style:normal}
+.day small svg{display:inline;vertical-align:middle}
+.day em{color:var(--accent)}
+.day:hover strong,.sheet .link:hover{color:var(--accent);text-decoration:underline}
+.budget{padding:16px 20px 24px}
+.budget progress{appearance:none;accent-color:var(--accent);height:6px;width:100%;border:none;border-radius:6px;overflow:hidden;background:var(--paper)}
+.budget progress::-webkit-progress-bar{background:var(--paper)}
+.budget progress::-webkit-progress-value{background:var(--accent)}
+.budget progress::-moz-progress-bar{background:var(--accent)}
+.budget>.target{margin-bottom:22px}
+.line{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 0;font-size:13px;border-bottom:1px solid var(--line)}
+.line strong{font-weight:500;color:var(--accent);font-variant-numeric:tabular-nums;flex:none}
+@media(max-width:480px){.veil{padding:0;align-items:end}.sheet{border-radius:22px 22px 0 0;padding:0 18px calc(16px + env(safe-area-inset-bottom));max-height:88dvh}.target{padding:14px}.links button{font-size:12px;padding:8px}.budget{padding:14px}}

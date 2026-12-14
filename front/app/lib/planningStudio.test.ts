@@ -24,7 +24,7 @@ test('multiple modes, old drafts and explicit dates reach the planner', () => {
   assert.deepEqual(studioTransport(draft.transport).modes, ['walk']);
   assert.deepEqual(studioTransport([]).modes, ['transit']);
   const mixed: StudioDraft = { ...draft, transport: ['walk', 'taxi', 'walk'], days: 14 };
-  assert.deepEqual(studioPreferences(mixed), { transport_modes: ['walk','taxi'], start_date: draft.date, trip_days: 14 });
+  assert.deepEqual(studioPreferences(mixed), { transport_modes: ['walk','taxi'], start_date: draft.date, trip_days: 14, journey_options:{travelers:2} });
   const prompt = buildStudioIntent(mixed, '四川自然景观');
   for (const word of ['徒步 / 慢行', '打车 / 网约', '20公里', '每晚', '转场时间']) assert.ok(prompt.includes(word));
 });

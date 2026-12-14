@@ -139,3 +139,17 @@
   .transportList button>svg:last-child {width:11px}
   .radiusLabel {display:none}
 }
+
+.popover[data-panel=options]{width:510px;scrollbar-width:thin}
+.tripOptions h3{display:flex;gap:8px;align-items:center;color:var(--deep);font-size:15px;font-weight:600;margin:20px 0 12px;border-top:1px solid var(--border);padding-top:17px}
+.tripOptions h3:first-child{border:0;padding:0}
+.tripOptions h3 small{margin-left:auto;color:var(--muted);font-weight:400}
+.optionPair,.paces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.optionPair label{min-width:0}
+.popover .tripOptions .optionPair label{margin:12px 0 6px}
+.tripOptions p[role=alert]{color:#ae4324}
+.paces{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.paces button{padding:10px 2px;font-size:12px;border-radius:14px;border:1px solid var(--border)}
+.paces button[aria-pressed=true],.specs .moreOptions{color:white;background:var(--deep);border-color:transparent}
+.specs .moreOptions:hover{background:var(--accent)}
+@media(max-width:490px){.paces{grid-template-columns:repeat(2,minmax(0,1fr))}.specs button{padding:7px 8px;gap:4px}.specs button>svg:first-child:not(:last-child){display:none}.coverBottom .specs{row-gap:6px}.root .quick button{padding-inline:6px}.root .quick button:last-child{display:none}}

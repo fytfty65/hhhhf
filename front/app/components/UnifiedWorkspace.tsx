@@ -4,7 +4,8 @@ import JourneySeasonSelect from './JourneySeasonSelect';
 import JourneyPlanner from './JourneyPlanner';
 import { journeyDays } from '../lib/journeyPlanner';
 import PlanningStudio from './PlanningStudio';
-import { studioPreferences, type StudioDraft } from '../lib/planningStudio';
+import { journeyFields } from '../lib/journeyTools';
+import { buildStudioIntent, studioPreferences, type JourneyEdit, type StudioDraft } from '../lib/planningStudio';
 import WebGuide from './WebGuide';
 
 import dynamic from 'next/dynamic';
@@ -299,6 +300,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
 
   // 👑 交互页内可实时切换的出行方式 / 偏好定位（与后端 user_preferences.mode / role 对齐）
   const lastStudioIntent = useRef('');
+  const pendingEdit = useRef<any[] | null>(null);
+  const [undoRoute, setUndoRoute] = useState<any[] | null>(null);
+  const [editMessage,setEditMessage]=useState('');
   const [studioDraft,setStudioDraft] = useState<StudioDraft | null>(restoredSnapshot?.planningDraft || null);
   const [activeMode, setActiveMode] = useState<string>(mode);
   const [activeRole, setActiveRole] = useState<string>(role);
@@ -732,15 +736,14 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   const overageShortfall = budgetBreakdown?.shortfall ?? 0;
 
   // 首屏总预算只认一个来源：有预算报告就用「已确认+待确认」，
-  // 没有才退回 budget_breakdown 的行程总额，避免同屏出现两个不同金额。
+  // 没有可计入的费用时保持空白，不把预算上限当成实际支出。
   const overviewBudgetTotal = useMemo(() => {
     const reportTotal = budgetBreakdown
       ? (budgetBreakdown.verifiedCost ?? 0) + (budgetBreakdown.estimatedCost ?? 0)
       : 0;
     if (reportTotal > 0) return reportTotal;
-    const routeTotal = Number(budgetData?.total_budget);
-    return Number.isFinite(routeTotal) && routeTotal > 0 ? routeTotal : null;
-  }, [budgetBreakdown, budgetData]);
+    return null;
+  }, [budgetBreakdown]);
 
   // 房间内其他人的节点票数（排除自己）：用于在节点卡片上显示「队友赞/踩」。
   const peerVoteCounts = useMemo(
@@ -760,12 +763,13 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     time: r.time,
     time_reason: r.time_reason || "",
     transport: r.transport,
+    ...journeyFields(r),
     arrival_leg: r.arrival_leg,
     stay_note: r.stay_note,
     schedule_note: r.schedule_note,
     tags: r.tags || [],
     category: r.planning_category || r.category || r.type || "other",
-    cost: r.cost_estimate || r.cost || "暂无供应商数据",
+    cost: r.cost_estimate ?? r.cost ?? "暂无供应商数据",
     cost_estimate: r.cost_estimate ?? r.cost ?? null,
     data_sources: r.data_sources || {},
     price_excerpt: r.price_excerpt || "",
@@ -918,7 +922,11 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
             let msg: any;
             try { msg = JSON.parse(line); } catch { continue; }
           
-            if (msg.type === "target_city") {
+            if (msg.type === "journey_edit_error") {
+              pendingEdit.current=null;
+              setSwappingDay(null);
+              setEditMessage(String(msg.payload || '未能调整，保留了原行程。'));
+            } else if (msg.type === "target_city") {
               setTargetCityInfo(msg.payload);
             } else if (msg.type === "weather_info") {
               setWeatherInfo(msg.payload);
@@ -958,12 +966,13 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                     time: r.time,             
                     time_reason: r.time_reason || "",
                     transport: r.transport,
+                    ...journeyFields(r),
                     arrival_leg: r.arrival_leg,
                     stay_note: r.stay_note,
                     schedule_note: r.schedule_note,
                     tags: r.tags || [],             
                     category: r.planning_category || r.category || r.type || "other",
-                    cost: r.cost_estimate || r.cost || "暂无供应商数据",
+                    cost: r.cost_estimate ?? r.cost ?? "暂无供应商数据",
                     cost_estimate: r.cost_estimate ?? r.cost ?? null,
                     data_sources: r.data_sources || {},
                     // 👑 价格**出处**（2026-10-07）：三条定向通道（官方文旅名录/文旅部 5A/票务平台）
@@ -1074,6 +1083,8 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
               if (deductionDismissedRef.current) return;
               // 推演阶段错误：不跳回 drafting，让 DeductionPanel 展示错误+重试按钮，
               // 同时等待后端可能下发的保底 final_route
+              pendingEdit.current=null;
+              setSwappingDay(null);
               const errMsg = msg.payload || "规划服务异常";
               setApiError(errMsg);
               setDeductionError(errMsg);
@@ -1126,12 +1137,13 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                   time: r.time,
                   time_reason: r.time_reason || "",
                   transport: r.transport,
+                  ...journeyFields(r),
                   arrival_leg: r.arrival_leg,
                   stay_note: r.stay_note,
                   schedule_note: r.schedule_note,
                   tags: r.tags || [],
                   category: r.planning_category || r.category || r.type || "other",
-                  cost: r.cost_estimate || r.cost || "暂无供应商数据",
+                  cost: r.cost_estimate ?? r.cost ?? "暂无供应商数据",
                   cost_estimate: r.cost_estimate ?? r.cost ?? null,
                   data_sources: r.data_sources || {},
                   // 价格出处（同上：官方/票务平台/网摘 + 来源链接 + 官方预约入口）
@@ -1185,8 +1197,20 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                   travel_feasibility: fd.travel_feasibility || null,
                   official_profiles: fd.official_profiles || null,
                 });
-                setSelectedPoiIndex(0);
-                setActiveDayIndex(0);
+                if (fd.edit) {
+                  if (pendingEdit.current) setUndoRoute(fd.edit.action==='restore'?null:pendingEdit.current);
+                  else setUndoRoute(null);
+                  setEditMessage(fd.edit.message||'调整已完成');
+                  setSelectedPoiIndex(fd.edit.index || 0);
+                  setActiveDayIndex(Math.max(0, (fd.edit.day || 1) - 1));
+                } else {
+                  setUndoRoute(null);
+                  setEditMessage('');
+                  setSelectedPoiIndex(0);
+                  setActiveDayIndex(0);
+                }
+                pendingEdit.current=null;
+                setSwappingDay(null);
                 setPhase('decision');
                 // 👑 多方案：主方案 + 后端返回的差异化方案，一并存入供切换
                 const _vs = Array.isArray(fd.plan_variants)
@@ -1234,6 +1258,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       ws.onclose = () => {
         if (!isMounted) return;
         setWsConnected(false);
+        if(pendingEdit.current){pendingEdit.current=null;setSwappingDay(null);setEditMessage('连接中断，请稍后再试。');}
         reconnectTimer = setTimeout(connect, 2000);
       };
       wsRef.current = ws;
@@ -1649,7 +1674,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
    * （`parse_increment` + `extract_preference_signals`），一句话能同时被两侧正确读到；
    * 而且**回传的是意图**，实际换成了谁由后端如实报回来（找不到那一家就如实说没换成）。
    */
-  const sendIncrementInstruction = (instruction: string, what: string | null) => {
+  const sendIncrementInstruction = (instruction: string, what: string | null, edit?:JourneyEdit) => {
     if (memberFollowsHost) {
       setApiError("方案由房主统一调整，房主改完后会自动同步到这里");
       return;
@@ -1657,6 +1682,19 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       setApiError("连接正在恢复中，请 2 秒后再点一次");
       return;
+    }
+    setApiError(null);
+    setEditMessage('');
+    if(edit){
+      if(pendingEdit.current)return;
+      if(edit.action==='restore'&&!undoRoute)return;
+      deductionDismissedRef.current=false;
+      if((edit.action==='swap'||edit.action==='shorter')&&edit.name){
+        trackPlanningEvent({trip_id:planningResourceId,event_type:'plan_swapped',payload:{module:'route',target:edit.name,reason:'用户请求替换这一站'}});
+      }
+      pendingEdit.current=dynamicRoutes;
+      const request=pendingEdit.current;
+      window.setTimeout(()=>{if(pendingEdit.current===request){pendingEdit.current=null;setSwappingDay(null);setEditMessage('未收到新行程，请稍后再试。');}},30000);
     }
     setSwappingDay(what);
     setDeductionError(null);
@@ -1673,9 +1711,10 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
             ...studioPreferences(studioDraft),
             mode: activeMode,
             role: activeRole,
-            intent: `${userIntent}（${instruction}）`,
+            ...(edit?{trip_days:totalDays.length,journey_options:{...studioDraft?.options,travelers:studioDraft?.travelers,edit}}:{}),
+            intent: (studioDraft?buildStudioIntent(studioDraft,userIntent):lastStudioIntent.current||userIntent)+(edit?'':'（'+instruction+'）'),
             history_sequence: incrementalHistory,
-            current_existing_route: dynamicRoutes,
+            current_existing_route: edit?.action==='restore'?undoRoute:dynamicRoutes,
             room_members: roomMembers.map((m: any) => ({
               id: m.id, name: m.name, role: m.role, intent: m.intent, avatarUrl: m.avatarUrl || m.avatar_url || ''
             }))
@@ -1903,20 +1942,13 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   }, [routeFinalTick]);
 
   const [secondaryPoi, setSecondaryPoi] = useState<any | null>(null);
-  const handleSinglePoiSwap = (poiName: string) => {
-    // Never substitute a placeholder city. The previous fallback silently
-    // rewrote the user's request to a hardcoded destination, so a swap made
-    // before the workspace had a resolved city would ask the planner to work
-    // on the wrong place. Ask the user to state the city instead.
-    const currentCityName = targetCityInfo?.name;
-    if (!currentCityName) {
-      setApiError('还没有确定目的地城市，请先描述目的地或完成一次规划后再替换景点');
-      return;
-    }
-    trackPlanningEvent({ trip_id: planningResourceId, event_type: 'plan_swapped', payload: { module: 'route', target: poiName, reason: '用户替换该景点' } });
-    const swapPrompt = `保持在【${currentCityName}】不变，仅把行程中的景点【${poiName}】平替换成【${currentCityName}】另一个同等知名度的高评分文旅景点或特色餐厅，绝对不要改变城市和其他天数的规划。`;
-    setUserIntent(swapPrompt);
-    handleSubmitIntent(swapPrompt);
+  const changeJourney = (edit:JourneyEdit) => {
+    sendIncrementInstruction('',edit.name||'当天安排',edit);
+  };
+  const handleSinglePoiSwap = (poiName:string) => {
+    const index=currentDayRoutes.findIndex((n:any)=>n.name===poiName);
+    if(index<0){setApiError('请先切换到要更换的那一天。');return;}
+    changeJourney({action:'swap',day:totalDays[activeDayIndex],index,name:poiName});
   };
 
   const handleNodeVisited = async (poi: any) => {
@@ -2077,6 +2109,8 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         members={roomMembers} roomCode={roomCode} connected={roomConnection === 'connected'} comments={roomComments} onComment={onNodeComment ? (name, text, day) => onNodeComment(name, day || 1, text) : undefined}
         onSave={handleSaveTrip} onShare={() => setShowPoster(true)} onBudget={() => { if (savedTripRef.current) setShowBudget(true); else void persistTripRoutes(dynamicRoutes).then(ok => { if (ok) setShowBudget(true); }); }} onBack={onBack}
         onTools={() => setShowPlannerTools(true)} onReset={handleResetIntent} onSwap={handleSinglePoiSwap}
+        onEdit={changeJourney} canUndo={!!undoRoute} editMessage={editMessage} dismissEdit={()=>setEditMessage('')}
+        checkKey={currentUser.id+':'+planningResourceId}
         onVisited={name => { const poi = currentDayRoutes.find((r: any) => r.name === name); if (poi) void handleNodeVisited(poi); }}
         visited={new Set(currentDayRoutes.filter((r: any) => visitedNodes.includes(`${r.day || 1}:${r.name}`)).map((r: any) => r.name))}
         error={apiError} busy={pendingScope != null || swappingDay != null}

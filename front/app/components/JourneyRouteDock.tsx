@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowRight, BedDouble, ChevronLeft, ChevronRight, Compass, Flag, Footprints, Landmark, MapPin, Route, Trees, Utensils } from 'lucide-react';
+import { RefreshCw, ArrowRight, BedDouble, ChevronLeft, ChevronRight, Compass, Flag, Footprints, Landmark, MapPin, Route, Trees, Utensils } from 'lucide-react';
+import { swapLabel } from '../lib/journeyTools';
 import { plannerTime, plannerCategory, plannerPhoto } from '../lib/journeyPlanner';
 import type { JourneyStop } from './JourneyPlanner';
 import styles from './JourneyRouteDock.module.css';
@@ -18,8 +19,8 @@ function StopArtwork({ stop, index }: { stop: JourneyStop; index: number }) {
   </span>;
 }
 
-export default function JourneyRouteDock({ day, stops, selectedIndex, onSelect }: {
-  day: number; stops: JourneyStop[]; selectedIndex: number | null; onSelect: (index: number) => void;
+export default function JourneyRouteDock({ day, stops, selectedIndex, onSelect, onSwap, busy }: {
+  day: number; stops: JourneyStop[]; selectedIndex: number | null; onSelect: (index: number) => void; onSwap:(i:number)=>void; busy?:boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const active = selectedIndex !== null && selectedIndex >= 0 && selectedIndex < stops.length ? selectedIndex : -1;
@@ -53,6 +54,7 @@ export default function JourneyRouteDock({ day, stops, selectedIndex, onSelect }
   return <section className={styles.dock} aria-label="路线胶囊" data-single={stops.length <= 1}>
     <header className={styles.header}>
       <div className={styles.heading}><Route size={14} strokeWidth={1.5}/><strong>沿途停留</strong><span>第 {day} 天<i>·</i>{stops.length} 站</span></div>
+      {selected&&<button className={styles.swap} disabled={busy} aria-label={swapLabel(selected)+' · '+selected.name} onClick={()=>onSwap(active)}><RefreshCw size={13}/>{swapLabel(selected)}</button>}
       {stops.length > 1 && <div className={styles.navigation}><span aria-live="polite" aria-atomic="true">{active < 0 ? '—' : String(active + 1).padStart(2,'0')}<i>/</i>{String(stops.length).padStart(2,'0')}</span><button aria-label="查看上一站" disabled={active <= 0} onClick={() => select(active - 1)}><ChevronLeft size={16}/></button><button aria-label="查看下一站" disabled={active === stops.length - 1} onClick={() => select(active + 1)}><ChevronRight size={16}/></button></div>}
     </header>
     {stops.length > 0 ? <>

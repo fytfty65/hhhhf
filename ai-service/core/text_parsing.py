@@ -95,37 +95,28 @@ def parse_budget_amount(text: str, trip_days: int = 1, member_count: int = 1) ->
             val *= 1000
         return val
 
-    # 1) 总预算/预算 明确表述（优先级最高）
-    m = re.search(r'(?:总预算|整体预算|预算|花销)\D{0,4}(\d+(?:\.\d+)?)\s*(万|千|元|块)?', text)
-    if m:
-        val = _to_number(m.group(1), m.group(2))
-        if val >= 100:
-            return int(val)
+    # A nightly room cap, ticket or restaurant price is never a trip budget.
+    text = re.sub(r"(?<=\d)[,，](?=\d{3}(?!\d))", "", text)
+    amount = r"(\d+(?:\.\d+)?)(?![\d.]|\s*(?:点|[:：]|时|人|位|公里|个|处|家|天|站|分钟|小时))\s*(万|千|元|块)?"
+    def value(m):
+        return int(_to_number(m[1], m[2] or ""))
 
-    # 2) 人均表述 -> 人均 × 人数 × 天数
-    m = re.search(r'人均\D{0,4}(\d+(?:\.\d+)?)\s*(万|千|元|块)?', text)
-    if m:
-        per = _to_number(m.group(1), m.group(2))
-        if per >= 10:
-            return int(per * members * days)
-
-    # 3) 每天/每日/一天 表述 -> 日均 × 天数
-    m = re.search(r'(?:每天|每日|一天|日均)\D{0,4}(\d+(?:\.\d+)?)\s*(万|千|元|块)?', text)
-    if m:
-        per = _to_number(m.group(1), m.group(2))
-        if per >= 10:
-            return int(per * days)
-
-    # 4) 裸金额带「万」：如 "1万"、"1.5万"
-    m = re.search(r'(\d+(?:\.\d+)?)\s*万', text)
-    if m:
-        return int(_to_number(m.group(1), "万"))
-
-    # 5) 裸金额带「元/块」：如 "5000元"、"800块"
-    m = re.search(r'(\d{3,})\s*(?:元|块)', text)
-    if m:
-        return int(float(m.group(1)))
-
+    clauses = [c for c in re.split(r"[，,。；;\n|]", text)
+               if not re.search(r"每晚|每间|房费|房价|酒店预算|住宿预算|一晚|/晚|每餐|每顿|门票预算", c)]
+    for clause in reversed(clauses):
+        total = re.search(r"(?:总预算|全程预算|整体预算|总花销)[^\d]{0,5}" + amount, clause)
+        if total and value(total) >= 100 and not re.search("人均|每人", clause):
+            return value(total)
+    for clause in reversed(clauses):
+        person = bool(re.search("人均|每人|一人", clause))
+        daily = bool(re.search("每天|每日|(?<!第)一天|日均|/天", clause))
+        m = re.search(r"(?:预算|花销|人均|每人|每天|每日|(?<!第)一天|日均)[^\d]{0,8}" + amount, clause)
+        if m and value(m) >= (10 if person or daily else 100):
+            return value(m) * (members if person else 1) * (days if daily else 1)
+    for clause in reversed(clauses):
+        m = re.fullmatch(r"\s*[￥¥]?\s*(\d+(?:\.\d+)?)\s*(万|千|元|块)\s*", clause)
+        if m and value(m) >= 100:
+            return value(m)
     return 0
 
 

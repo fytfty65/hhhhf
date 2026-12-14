@@ -59,3 +59,9 @@
 .meta>span:first-child {max-width:100%;overflow:hidden;text-overflow:ellipsis;flex:none}
 .copy>strong {white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.35;overflow-wrap:anywhere}
 .leg>span[title] {display:block;overflow:hidden;text-overflow:ellipsis}
+
+.dock .swap{display:inline-flex;align-items:center;justify-content:center;gap:5px;border-radius:18px;background:var(--accent);color:white;font-size:12px;white-space:nowrap;padding:7px 11px;margin-left:auto}
+.dock .stop.stop{min-height:59px;padding-block:7px}
+.dock .header{padding-bottom:3px}
+.dock .leg{margin-top:2px;min-height:32px}
+@media(max-width:510px){.heading>span,.navigation>span{display:none}.dock .swap{font-size:12px}.dock .stop.stop{width:211px}}
