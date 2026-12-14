@@ -91,6 +91,7 @@ from core.poi_pool import (
 )
 # 行程配比口径（用户明确的口味）：默认自然=人文各半并穿插美食/住宿；自然景观只算景区
 # （城市公园另算一档）；用户明确说了就加权。纯函数在 core/route_composition，便于单测。
+from core.journey_continuity import finish_itinerary, preferences as journey_preferences
 from core.route_composition import (
     clamp_targets_by_supply,
     composition_audit,
@@ -2810,7 +2811,10 @@ async def run_negotiate(msg: GatewayMessage):
         personalization_hint = f"{personalization_hint} {reference_hint['disclosure']}"
 
     # 1. 👑 智能解析游玩天数（支持中文与复合词，如 "三天", "5天", "两天一夜"）
-    trip_days = parse_chinese_days(full_text_context)
+    # The latest studio selection takes priority over older room messages.
+    requested_days = user_prefs.get("trip_days")
+    trip_days = (requested_days if type(requested_days) is int and 1 <= requested_days <= 15
+                 else parse_chinese_days(full_text_context))
     print(f"🎯 [天数解析] 解析到 trip_days={trip_days} | 上下文: {full_text_context[:160]!r}", flush=True)
 
     # 2. 👑 提升单日节点密度：标准提升到 5 个丰富节点（早茶、上午景点、午餐、午后景点、晚间美食、夜间住宿）
@@ -2842,7 +2846,14 @@ async def run_negotiate(msg: GatewayMessage):
             continue
         c_text = str(text).strip('。，！!?,. \n\t')
 
-        if 2 <= len(c_text) <= 6 and not any(kw in c_text for kw in ["怎么", "如何", "推荐", "行程", "安排", "换", "修改", "平替"]):
+        # A studio destination must win over "想去的地方" and place names in notes.
+        confirmed = re.match(r"本次确认目的地[：:]\s*([^，,\n]{1,80})[，,]\s*计划游玩", c_text)
+        if confirmed and confirmed.group(1).strip():
+            candidate_city = confirmed.group(1).strip()
+            break
+        if (2 <= len(c_text) <= 6
+                and not re.search(r"[一二两三四五六七八九十\d]+[天日]|^(?:想去|去|前往)", c_text)
+                and not any(kw in c_text for kw in ["怎么", "如何", "推荐", "行程", "安排", "换", "修改", "平替"])):
             candidate_city = c_text
             break
 
@@ -3042,6 +3053,9 @@ async def run_negotiate(msg: GatewayMessage):
         ),
     ])
 
+    async def finish_route(data, hotel_pool):
+        await finish_itinerary(data, trip_days, user_prefs, hotel_pool, toolbox, target_city, feedback_exclude_names)
+
     async def cached_stream(cached_payload: dict):
         cb = cached_payload.get("budget_breakdown") or budget_breakdown_payload
         cfd = cached_payload.get("final_data") or {}
@@ -3053,7 +3067,7 @@ async def run_negotiate(msg: GatewayMessage):
         if _cached_fact_gap:
             cfd["supplier_data_gaps"] = _cached_fact_gap
         yield json.dumps({"type": "budget_breakdown", "payload": cb}, ensure_ascii=False) + "\n"
-        yield json.dumps({"token": f"[缓存加速]: 命中【{target_city}】{trip_days} 天行程缓存，首屏 < 1s（跳过 LLM 推理）\n"}, ensure_ascii=False) + "\n"
+        yield json.dumps({"token": f"[缓存加速]: 命中【{target_city}】{trip_days} 天行程，已复用路线\n"}, ensure_ascii=False) + "\n"
         if ctc:
             yield json.dumps({"type": "target_city", "payload": ctc}, ensure_ascii=False) + "\n"
         yield json.dumps({"type": "final_route", "payload": cfd}, ensure_ascii=False) + "\n"
@@ -3089,7 +3103,10 @@ async def run_negotiate(msg: GatewayMessage):
                 balance_ok=cache_balance_ok,
                 exclude_names=feedback_exclude_names,
             )
-            cache_ok = bool(_cache_decision.get("reusable"))
+            continuity = (cached_hit.get("final_data") or {}).get("continuity") or {}
+            cache_ok = (bool(_cache_decision.get("reusable"))
+                        and not continuity.get("missing_nights") and not continuity.get("empty_days")
+                        and all(continuity.get(k) == v for k, v in journey_preferences(user_prefs).items()))
             if cache_ok:
                 print(
                     f"✅ [语义缓存] {target_city}/{trip_days}天命中，秒回（{_cache_decision.get('reason')}）",
@@ -3105,6 +3122,7 @@ async def run_negotiate(msg: GatewayMessage):
         # every requested day receives a balanced set of unique nodes.
         seed_fd = _build_seed_final_data(target_city, trip_days) if trip_days <= 3 and role != "深度探索" else None
         if seed_fd:
+            await finish_route(seed_fd, [])
             seed_payload = {
                 "final_data": seed_fd,
                 "budget_breakdown": budget_breakdown_payload,
@@ -3118,7 +3136,7 @@ async def run_negotiate(msg: GatewayMessage):
                     "resolution": city_resolution,
                 },
             }
-            print(f"🚀 [热门城市模板] {target_city} 命中预生成种子模板，首屏 < 1s", flush=True)
+            print(f"🚀 [热门城市模板] {target_city} 使用预生成模板，已核对跨日安排", flush=True)
             return StreamingResponse(cached_stream(seed_payload), media_type="application/x-ndjson")
 
     async def event_stream():
@@ -5344,6 +5362,8 @@ async def run_negotiate(msg: GatewayMessage):
 4. 上午节点优先安排户外风景区（天气好时）或文化地标，下午可穿插博物馆/商业街/文创园，形成「上午户外 + 中午美食 + 下午文化 + 晚间夜市」的节奏感！
 5. 【开放时间感知】博物馆/美术馆/科技馆/纪念馆等场馆普遍【周一闭馆】——若行程覆盖周一，必须把此类场馆安排到非周一日期，并在其 `open_time` 字段如实标注闭馆日（如 "周二-周日 09:00-17:00，周一闭馆"），严禁在周一安排此类场馆。
 
+6. 多日行程中，除用户自理住宿外，每晚从真实候选里选择靠近当天末站的住宿，允许连住。最后一天不加住宿。次日从前夜住处出发，跨城先预留路程再排景点，必要时安排半天或全天转场。不得编造酒店、房态或班次。
+
 {composition_rules_block}
 
 [FINAL_JSON]
@@ -5743,6 +5763,7 @@ async def run_negotiate(msg: GatewayMessage):
                     "optimization_audit": optimization_audit,
                     "fairness": fairness_report(syn_routes, room_members),
                 }
+                await finish_route(final_data, cleaned_hotels)
                 if _fallback_area_report:
                     final_data["out_of_area_coordinates"] = _fallback_area_report
                 # 兜底路线同样清理"暂无供应商数据"占位：降级模式的界面不该更吵。
@@ -7867,7 +7888,7 @@ async def run_negotiate(msg: GatewayMessage):
                                         getattr(toolbox, "get_travel_options", None),
                                         city=target_city,
                                         preferences={
-                                            "transport_preference": (user_prefs or {}).get("transport_preference"),
+                                            "transport_preference": user_prefs.get("transport_modes") or user_prefs.get("transport_preference"),
                                             "pace": intent_str,
                                         },
                                         max_legs=2,
@@ -9428,6 +9449,9 @@ async def run_negotiate(msg: GatewayMessage):
                     except Exception as _normalize_exc:  # 失败不影响出方案
                         print(f"⚠️ [顺序对齐] 失败，保留原顺序: {_normalize_exc}", flush=True)
 
+                    await finish_route(final_data, cleaned_hotels)
+                    llm_routes = final_data["route"]
+
                     # 👑 出稿前把「每日密度」按**最终路线**重算一次（2026-10-05 实测发现）：
                     #    上面那道门禁跑在硬约束收口**之前**，而收口会移出节点（例如"一天跑不了
                     #    两个远景区"），于是下发的 payload 里 `daily_balance` 描述的是**收口前**的
@@ -9752,6 +9776,7 @@ async def run_negotiate(msg: GatewayMessage):
 
                     post_p2p_tasks = []
                     post_pair_coords = []
+                    post_pair_modes = []
                     for i in range(len(llm_routes) - 1):
                         r1, r2 = llm_routes[i], llm_routes[i+1]
                         l1, l2 = r1.get("lnglat"), r2.get("lnglat")
@@ -9762,6 +9787,7 @@ async def run_negotiate(msg: GatewayMessage):
                             str_loc2 = f"{c2[0]},{c2[1]}"
                             pair_key = f"{r1.get('location')}|{r2.get('location')}"
                             post_pair_coords.append((pair_key, r1.get('location'), c1, c2))
+                            post_pair_modes.append(r1.get("transport_mode"))
                             post_p2p_tasks.append(toolbox.get_travel_options(str_loc1, str_loc2, target_city))
 
                     # 👑 回头路检测：计算相邻导航段航向夹角，>150° 视为折返（U 型回头），
@@ -9790,13 +9816,18 @@ async def run_negotiate(msg: GatewayMessage):
                     final_stitched_path = []
                     if post_p2p_tasks:
                         post_results = await asyncio.gather(*post_p2p_tasks, return_exceptions=True)
-                        for (p_key, loc_name, c1, c2), res_opts in zip(post_pair_coords, post_results):
+                        for (p_key, loc_name, c1, c2), chosen_mode, res_opts in zip(post_pair_coords, post_pair_modes, post_results):
                             if isinstance(res_opts, dict) and res_opts:
                                 post_travel_details[p_key] = res_opts
                                 post_travel_details[loc_name] = res_opts
-                            # 👑 兜底：驾车算路失败/缺失时，用两点直线段补上，保证「每个被推荐节点都被路线覆盖」
-                            seg = res_opts.get("driving", {}).get("actual_path") if isinstance(res_opts, dict) else None
-                            final_stitched_path.extend(seg if seg else [list(c1), list(c2)])
+                            # Only mark a complete, mode-matched single-day polyline as a road route.
+                            # Multi-day views and missing segments use the labelled schematic instead.
+                            provider_mode = {"walk": "walking", "taxi": "driving", "drive": "driving"}.get(chosen_mode)
+                            seg = res_opts.get(provider_mode, {}).get("actual_path") if isinstance(res_opts, dict) else None
+                            if not seg or trip_days > 1 or len(post_pair_coords) != len(llm_routes) - 1:
+                                final_stitched_path = None
+                            elif final_stitched_path is not None:
+                                final_stitched_path.extend(seg)
 
                     if post_travel_details:
                         yield json.dumps({"type": "travel_details", "payload": post_travel_details}, ensure_ascii=False) + "\n"

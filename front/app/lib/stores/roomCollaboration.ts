@@ -1,5 +1,6 @@
 'use client';
 
+import { travelerName } from '../journeyPlanner';
 import { useEffect, useRef, useState } from 'react';
 import { WS_BASE, apiFetch, fetchWsTicket, ApiRequestError } from '../utils';
 import { applyRoomVote, pruneRoomVotes, type RoomVoteState } from '../collaborationVotes';
@@ -37,7 +38,7 @@ function normalizeRoomComment(raw: any): RoomComment | null {
     day: Number.isFinite(day) && day > 0 ? Math.round(day) : undefined,
     text,
     user_id: String(raw.user_id || ''),
-    user_name: String(raw.user_name || '队友'),
+    user_name: travelerName(String(raw.user_name || '')),
     ts: Number(raw.ts) || Date.now(),
     status: raw.status === 'adopted' || raw.status === 'dismissed' ? raw.status : 'open',
     handled_by: raw.handled_by ? String(raw.handled_by) : undefined,
@@ -228,11 +229,10 @@ export function useRoomCollaborationStore({
             const payload = msg.payload || [];
             // 用 ref 取最新用户，解决闭包陈旧：把真实头像注入成员列表。
             const cu = currentUserRef.current;
-            const enriched = payload.map((m: any) => {
-              if (m.id === cu?.id && cu?.avatarUrl) {
-                return { ...m, avatarUrl: cu.avatarUrl };
-              }
-              return m;
+            const enriched = payload.map((m: RoomMember, index: number) => {
+              const self = cu && m.id === cu.id;
+              const name = travelerName(self ? cu.nickname || m.name : m.name, self ? '我' : '同行伙伴 ' + (index + 1));
+              return { ...m, name, avatarUrl: self && cu.avatarUrl ? cu.avatarUrl : m.avatarUrl };
             });
             setRoomMembers(enriched);
             // 成员离开后清掉他的票，避免界面留着已离线成员的「幽灵票」。

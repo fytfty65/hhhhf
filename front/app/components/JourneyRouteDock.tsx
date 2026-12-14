@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, BedDouble, ChevronLeft, ChevronRight, Compass, Flag, Footprints, Landmark, MapPin, Route, Trees, Utensils } from 'lucide-react';
-import { plannerCategory, plannerPhoto } from '../lib/journeyPlanner';
+import { plannerTime, plannerCategory, plannerPhoto } from '../lib/journeyPlanner';
 import type { JourneyStop } from './JourneyPlanner';
 import styles from './JourneyRouteDock.module.css';
 
@@ -10,7 +10,7 @@ function StopArtwork({ stop, index }: { stop: JourneyStop; index: number }) {
   const src = plannerPhoto(stop.photos);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
-  const category = plannerCategory(stop.category || stop.type || stop.tags?.[0]);
+  const category = stop.is_hotel ? '住宿' : plannerCategory(stop.category || stop.type || stop.tags?.[0]);
   const Icon = /住宿|酒店|旅馆/.test(category) ? BedDouble : /寻味|餐|美食/.test(category) ? Utensils : /人文|历史|博物|文化|古迹/.test(category) ? Landmark : /风景|自然|公园/.test(category) ? Trees : /漫步/.test(category) ? Footprints : MapPin;
   return <span className={styles.artwork} aria-hidden="true">
     {src && !failed ? <img src={src} alt="" loading="lazy" onError={() => setFailed(true)}/> : <Icon size={25} strokeWidth={1.25}/>}
@@ -60,13 +60,13 @@ export default function JourneyRouteDock({ day, stops, selectedIndex, onSelect }
         {stops.map((stop, index) => <div className={styles.item} key={`${day}-${index}-${stop.name}`}>
           <button className={styles.stop} data-stop-index={index} aria-pressed={active === index} aria-label={`在地图上查看第 ${index + 1} 站：${stop.name}`} onClick={() => select(index)} onKeyDown={onKeyDown}>
             <StopArtwork stop={stop} index={index}/>
-            <span className={styles.copy}><span className={styles.meta}><span>{stop.time || '时间待安排'}</span><i>·</i><span>{plannerCategory(stop.category || stop.type || stop.tags?.[0])}</span></span><strong title={stop.name}>{stop.name}</strong></span>
+            <span className={styles.copy}><span className={styles.meta}><span title={stop.time}>{plannerTime(stop.time)}</span><i>·</i><span>{stop.is_hotel ? '住宿' : plannerCategory(stop.category || stop.type || stop.tags?.[0])}</span></span><strong title={stop.name}>{stop.name}</strong></span>
           </button>
           {index < stops.length - 1 && <span className={styles.connector} aria-hidden="true"><ChevronRight size={13}/></span>}
         </div>)}
       </div>
       <div className={styles.leg} aria-live="polite" aria-atomic="true">
-        {selected && next ? <><ArrowRight size={13}/><span>下一站<strong title={next.name}>{next.name}</strong></span><small title={selected.transport || '出行方式待确认'}>{selected.transport?.trim() || '出行方式待确认'}</small></> : selected ? <><Flag size={12}/><span>{stops.length === 1 ? '今天，只为这一站停留。' : '今日最后一站，慢慢收尾。'}</span></> : <><Compass size={13}/><span>点选一站，在地图上看看。</span></>}
+        {selected && next ? <><ArrowRight size={13}/><span>下一站<strong title={next.name}>{next.name}</strong></span><small title={selected.transport || '出行方式待确认'}>{selected.transport?.trim() || '出行方式待确认'}</small></> : selected ? <><Flag size={12}/><span title={selected.stay_note}>{selected.stay_note || (stops.length === 1 ? '今天，只为这一站停留。' : '今日最后一站，慢慢收尾。')}</span></> : <><Compass size={13}/><span>点选一站，在地图上看看。</span></>}
       </div>
     </> : <div className={styles.empty}><Compass size={24} strokeWidth={1}/><span>这一天还没有安排地点</span></div>}
   </section>;

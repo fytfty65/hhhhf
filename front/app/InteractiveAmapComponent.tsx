@@ -87,6 +87,9 @@ export interface RoutePoint {
   desc: string;
   time?: string;
   transport?: string;
+  arrival_leg?: import('./lib/journeyPlanner').ArrivalLeg;
+  schedule_note?: string;
+  stay_note?: string;
   tags?: string[];
   category?: string;
   cost?: string;
@@ -174,8 +177,14 @@ export default function InteractiveAmapComponent({
     const width = mapContainer.current?.clientWidth || 1200;
     const height = mapContainer.current?.clientHeight || 800;
     if (!editorial) return { top: 90, right: 90, bottom: 90, left: 90 };
-    if (width < 761) return { top: Math.min(260, height * .35), right: 45, bottom: editorial.view === 'theater' ? Math.min(275, height * .35) : 180, left: 45 };
-    return { top: 165, right: 100, bottom: editorial.view === 'theater' ? 275 : 100, left: editorial.view === 'split' ? Math.min(480, Math.max(width * .33, 390)) + 70 : 100 };
+    if (editorial.view === 'theater') {
+      const mobile = width < 761;
+      const top = mobile ? (height <= 740 ? 286 : 336) : 300;
+      const side = mobile ? 50 : 110;
+      return { top: Math.min(top, height * .41), bottom: Math.min(mobile ? 335 : 300, height * .45), left: side, right: side };
+    }
+    if (width < 761) return { top: Math.min(260, height * .35), right: 45, bottom: 180, left: 45 };
+    return { top: 165, right: 100, bottom: 100, left: editorial.view === 'split' ? Math.min(480, Math.max(width * .33, 390)) + 70 : 100 };
   };
   const markersRef = useRef<{ marker: maplibregl.Marker; root: Root; el: HTMLDivElement }[]>([]);
   const routeLayerWarnedRef = useRef(false);
@@ -512,11 +521,8 @@ export default function InteractiveAmapComponent({
   const actualPathStr = JSON.stringify(validActualPath);
   const markersDataStr = JSON.stringify(renderRoute.map(point => ({ ...point, sourceIndex: activeNodes.indexOf(point) })));
 
-  // Reframe the same canvas when panels change; keep its zoom and loaded tiles.
-  useEffect(() => {
-    if (!mapLoaded || !mapInstance.current || !editorial || editorial.view === 'roadbook') return;
-    mapInstance.current.easeTo({ padding: cameraPadding(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500 });
-  }, [editorial?.view, mapLoaded]);
+  // The fitBounds effect below also runs when switching views. The timeline and
+  // the full-screen dock have different insets and require different zoom levels.
   useEffect(() => { if (editorial?.globeRequest) setShow3DGlobe(true); }, [editorial?.globeRequest]);
   useEffect(() => {
     const map = mapInstance.current;
@@ -563,11 +569,13 @@ export default function InteractiveAmapComponent({
       }
       if (!bounds.isEmpty()) {
         map.fitBounds(bounds, {
+          // flyTo persists padding. Do not add it twice on the next day or view.
+          absolutePadding: Boolean(editorial),
           padding: cameraPadding(),
           maxZoom: 15,
           pitch: perspectiveRef.current ? 45 : 0,
           bearing: perspectiveRef.current ? -16 : 0,
-          duration: 2000
+          duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 800
         });
       }
     }
@@ -685,7 +693,7 @@ export default function InteractiveAmapComponent({
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       map.off('styledata', onStyleData);
     };
-  }, [routeDataStr, actualPathStr, phase, mapLoaded]);
+  }, [routeDataStr, actualPathStr, phase, mapLoaded, editorial?.view]);
 
   // ================= 4. 点击景点智能平移 (FlyTo)：透视档自动带 2.5D 运镜 =================
   const lastFocus = useRef<{ index: number | null; route: string } | null>(null);
@@ -775,6 +783,35 @@ export default function InteractiveAmapComponent({
       markersRef.current.push({ marker, root, el });
     });
   }, [mapLoaded, markersDataStr, onPoiSelect]);
+
+  // Keep the feet on their exact coordinates. Spread only colliding number
+  // badges, so a restaurant and its neighbouring hotel can both be selected.
+  const useJournalPins = Boolean(editorial);
+  useEffect(() => {
+    const map = mapInstance.current;
+    if (!mapLoaded || !map || !useJournalPins) return;
+    const separateBadges = () => {
+      const width = map.getContainer().clientWidth;
+      const badges = markersRef.current.map(({ marker, el }) => {
+        const { x, y } = map.project(marker.getLngLat());
+        return { x, y, el };
+      }).sort((a, b) => a.x - b.x);
+      const placed: {x: number; y: number}[] = [];
+      for (const {x, y, el} of badges) {
+        const overlaps = (cx: number) => placed.some(other => Math.abs(other.y - y) < 39 && Math.abs(other.x - cx) < 42);
+        const offset = [0, 44, -44, 88, -88, 132, -132].find(dx =>
+          x + dx > 20 && x + dx < width - 20 && !overlaps(x + dx)) ?? 0;
+        placed.push({x:x + offset, y});
+        el.style.setProperty('--badge-x', offset + 'px');
+        el.style.setProperty('--stem-angle', Math.atan2(-offset, 24) + 'rad');
+        el.dataset.labelSide = x + offset > width - 235 ? 'left' : 'right';
+        el.dataset.crowded = String(badges.some(other => other.el !== el && Math.abs(other.x-x) < 85 && Math.abs(other.y-y) < 42));
+      }
+    };
+    separateBadges();
+    map.on('moveend', separateBadges);
+    return () => { map.off('moveend', separateBadges); };
+  }, [useJournalPins, mapLoaded, markersDataStr, onPoiSelect]);
 
   // 选中/悬停态同步：只写 data 属性与 z-index，绝不重建 Marker。
   useEffect(() => {
@@ -1009,7 +1046,7 @@ export default function InteractiveAmapComponent({
             const map = mapInstance.current;
             if (!map || !renderRoute.length) return;
             const bounds = new maplibregl.LngLatBounds(); renderRoute.forEach(p => bounds.extend(p.lnglat));
-            map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 14, duration: 700 });
+            map.fitBounds(bounds, { absolutePadding: true, padding: cameraPadding(), maxZoom: 14, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700 });
           }}><LocateFixed size={18} /></button>
           <button aria-label={mapStyle === 'normal' ? '切换卫星地图' : '切换标准地图'} onClick={() => setMapStyle(s => s === 'normal' ? 'satellite' : 'normal')}><MapIcon size={18} /></button>
         </div>

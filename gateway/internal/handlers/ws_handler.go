@@ -29,6 +29,9 @@ type FrontendMessage struct {
 			Mode                 string        `json:"mode"`
 			Role                 string        `json:"role"`
 			Intent               string        `json:"intent"`
+			TransportModes       []string      `json:"transport_modes"`
+			StartDate            string        `json:"start_date"`
+			TripDays             int           `json:"trip_days"`
 			HistorySequence      []string      `json:"history_sequence"`
 			CurrentExistingRoute []interface{} `json:"current_existing_route"`
 		} `json:"user_preferences"`
@@ -543,6 +546,9 @@ func HandleWebSocket(c *gin.Context) {
 				"mode":                   msg.Payload.UserPreferences.Mode,
 				"role":                   msg.Payload.UserPreferences.Role,
 				"intent":                 msg.Payload.UserPreferences.Intent,
+				"transport_modes":        msg.Payload.UserPreferences.TransportModes,
+				"start_date":             msg.Payload.UserPreferences.StartDate,
+				"trip_days":              msg.Payload.UserPreferences.TripDays,
 				"history_sequence":       msg.Payload.UserPreferences.HistorySequence,
 				"current_existing_route": msg.Payload.UserPreferences.CurrentExistingRoute,
 				"room_members":           roomMembers,
