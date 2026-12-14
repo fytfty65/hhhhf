@@ -191,7 +191,7 @@ export default function ReferenceRoutePanel({ defaultOpen = false }: { defaultOp
             <span className="mt-1 block text-xs leading-relaxed text-slate-500">
               {summary.lines.length > 0
                 ? `已学 ${saved.referenceCount} 条：${summary.lines[0]}${summary.lines.length > 1 ? ' 等' : ''}；你没提要求时按它排`
-                : '粘贴一条你喜欢的路线（如小红书帖子）。当你没提出更多要求时，就按它的特点排。'}
+                : '粘贴喜欢的游记，或上传截图，提取你偏爱的玩法。'}
             </span>
           </span>
         </button>
@@ -209,8 +209,7 @@ export default function ReferenceRoutePanel({ defaultOpen = false }: { defaultOp
       {open && (
         <div className="mt-3 border-t border-slate-100 pt-3">
           <p className="text-xs leading-relaxed text-slate-500">
-            <strong className="text-slate-700">你在诉求里说清楚的要求优先于它。</strong>
-            所以这里适合放"我平时就喜欢这么玩"的参考，而不是这一次的具体要求。
+            本次旅行优先按你写下的心愿安排。
           </p>
 
       <label className="mt-3 block text-[11px] font-bold text-slate-500" htmlFor="reference-route-text">
@@ -243,7 +242,7 @@ export default function ReferenceRoutePanel({ defaultOpen = false }: { defaultOp
               }}
             />
           </label>
-          <span className="text-[11px] text-slate-400">也可以把截图直接粘贴到这里（Ctrl+V）</span>
+          <span className="text-[11px] text-slate-400">也支持直接粘贴截图（Ctrl+V）</span>
           {pickedName && !ocrBusy && (
             <span className="font-mono text-[11px] tabular-nums text-slate-500" data-testid="reference-route-image-name">
               {pickedName}
@@ -284,13 +283,14 @@ export default function ReferenceRoutePanel({ defaultOpen = false }: { defaultOp
         className="mt-1 w-full resize-y rounded-lg border border-slate-200 px-3 py-2 text-[12.5px] leading-relaxed text-slate-700 focus:border-orange-400 focus:outline-none"
       />
 
-      <div className="mt-2 flex flex-wrap items-center gap-3">
+      <div className="mt-2 grid min-w-0 grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
         <input
+          aria-label="来源备注"
           data-testid="reference-route-source"
           value={sourceLabel}
           onChange={(event) => setSourceLabel(event.target.value)}
-          placeholder="来源备注（可选，如：小红书-乌鲁木齐4天）"
-          className="min-h-9 flex-1 rounded-lg border border-slate-200 px-3 text-[12px] text-slate-700 focus:border-orange-400 focus:outline-none"
+          placeholder="来源备注（选填，如朋友的四川游记）"
+          className="col-span-full min-h-9 min-w-0 w-full rounded-lg border border-slate-200 px-3 text-[12px] text-slate-700 focus:border-orange-400 focus:outline-none"
         />
         <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
           <input
@@ -299,7 +299,7 @@ export default function ReferenceRoutePanel({ defaultOpen = false }: { defaultOp
             checked={!keepEvidence}
             onChange={(event) => setKeepEvidence(!event.target.checked)}
           />
-          只保存特征（不留出处片段）
+          只保存偏好，不保留原文片段
         </label>
         <button
           type="button"

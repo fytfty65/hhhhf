@@ -2,8 +2,9 @@
 
 import JourneySeasonSelect from './JourneySeasonSelect';
 import JourneyPlanner from './JourneyPlanner';
+import { journeyDays } from '../lib/journeyPlanner';
 import PlanningStudio from './PlanningStudio';
-import type { StudioDraft } from '../lib/planningStudio';
+import { studioPreferences, type StudioDraft } from '../lib/planningStudio';
 import WebGuide from './WebGuide';
 
 import dynamic from 'next/dynamic';
@@ -748,8 +749,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   );
 
   // 👑 将后端路线节点规范化为前端展示结构（与 final_route 映射保持一致）
-  const mapRouteForDynamic = (fr: any[]) => (Array.isArray(fr) ? fr : []).map((r: any) => ({
+  const mapRouteForDynamic = (fr: any[], tripDays?: number) => (Array.isArray(fr) ? fr : []).map((r: any) => ({
     day: r.day || 1,
+    trip_days: tripDays,
     name: r.location || r.name,
     lnglat: normalizeLnglat(r.lnglat),
     coordinate_status: normalizeLnglat(r.lnglat) ? 'verified' : 'missing',
@@ -758,6 +760,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     time: r.time,
     time_reason: r.time_reason || "",
     transport: r.transport,
+    arrival_leg: r.arrival_leg,
+    stay_note: r.stay_note,
+    schedule_note: r.schedule_note,
     tags: r.tags || [],
     category: r.planning_category || r.category || r.type || "other",
     cost: r.cost_estimate || r.cost || "暂无供应商数据",
@@ -891,7 +896,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         reconnectTimer = setTimeout(connect, 2500);
         return;
       }
-      ws = new WebSocket(`${WS_BASE}/ws?room_id=${encodeURIComponent(roomCode || 'OMNI-88')}&ticket=${encodeURIComponent(ticket)}&user_id=${encodeURIComponent(currentUser.id)}`);
+      ws = new WebSocket(`${WS_BASE}/ws?room_id=${encodeURIComponent(roomCode || 'OMNI-88')}&ticket=${encodeURIComponent(ticket)}&user_id=${encodeURIComponent(currentUser.id)}&nickname=${encodeURIComponent(currentUser.nickname || '旅人')}`);
       
       ws.onopen = () => {
         setApiError(null);
@@ -944,6 +949,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                 if (finalData && finalData.route && Array.isArray(finalData.route) && finalData.route.length > 0) {
                   const mappedRoutes = finalData.route.map((r: any) => ({
                     day: r.day || 1,
+                    trip_days: finalData.continuity?.days,
                     name: r.location || r.name,
                     lnglat: normalizeLnglat(r.lnglat),
                     coordinate_status: normalizeLnglat(r.lnglat) ? 'verified' : 'missing',
@@ -951,7 +957,10 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                     desc: r.desc || r.action,
                     time: r.time,             
                     time_reason: r.time_reason || "",
-                    transport: r.transport,   
+                    transport: r.transport,
+                    arrival_leg: r.arrival_leg,
+                    stay_note: r.stay_note,
+                    schedule_note: r.schedule_note,
                     tags: r.tags || [],             
                     category: r.planning_category || r.category || r.type || "other",
                     cost: r.cost_estimate || r.cost || "暂无供应商数据",
@@ -1004,7 +1013,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                   // 分支同样写入 planVariants；此前只有 final_route 分支写，导致正常出方案时
                   // 裁决看板的「保留方案 / 替代方案」两列永远是空的，只剩一套方案。
                   const streamVariants = Array.isArray(finalData.plan_variants)
-                    ? finalData.plan_variants.map((v: any) => ({ id: v.id, name: v.name, style: v.style, desc: v.desc, nodes: mapRouteForDynamic(v.route) })).filter((v: any) => Array.isArray(v.nodes) && v.nodes.length > 0)
+                    ? finalData.plan_variants.map((v: any) => ({ id: v.id, name: v.name, style: v.style, desc: v.desc, nodes: mapRouteForDynamic(v.route, v.continuity?.days) })).filter((v: any) => Array.isArray(v.nodes) && v.nodes.length > 0)
                     : [];
                   setPlanVariants([{ id: 'primary', name: 'AI 主方案', style: 'primary', desc: '', nodes: mappedRoutes }, ...streamVariants]);
                   setActivePlanId('primary');
@@ -1108,6 +1117,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
               if (fr.length > 0) {
                 const mapped = fr.map((r: any) => ({
                   day: r.day || 1,
+                  trip_days: fd.continuity?.days,
                   name: r.location || r.name,
                   lnglat: normalizeLnglat(r.lnglat),
                   coordinate_status: normalizeLnglat(r.lnglat) ? 'verified' : 'missing',
@@ -1116,6 +1126,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                   time: r.time,
                   time_reason: r.time_reason || "",
                   transport: r.transport,
+                  arrival_leg: r.arrival_leg,
+                  stay_note: r.stay_note,
+                  schedule_note: r.schedule_note,
                   tags: r.tags || [],
                   category: r.planning_category || r.category || r.type || "other",
                   cost: r.cost_estimate || r.cost || "暂无供应商数据",
@@ -1150,6 +1163,8 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                   riskScore: r.risk_score ?? 0,
                   crowdedness: r.crowdedness || "",
                 }));
+                setRealPath([]);
+                setTravelDetails({});
                 setDynamicRoutes(mapped);
                 // 超支替代方案的核对：用这次返回的 budget_report 判断是否真的压进预算。
                 finishOverageRequest(fd.budget_report);
@@ -1175,7 +1190,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                 setPhase('decision');
                 // 👑 多方案：主方案 + 后端返回的差异化方案，一并存入供切换
                 const _vs = Array.isArray(fd.plan_variants)
-                  ? fd.plan_variants.map((v: any) => ({ id: v.id, name: v.name, style: v.style, desc: v.desc, nodes: mapRouteForDynamic(v.route) })).filter((v: any) => Array.isArray(v.nodes) && v.nodes.length > 0)
+                  ? fd.plan_variants.map((v: any) => ({ id: v.id, name: v.name, style: v.style, desc: v.desc, nodes: mapRouteForDynamic(v.route, v.continuity?.days) })).filter((v: any) => Array.isArray(v.nodes) && v.nodes.length > 0)
                   : [];
                 setPlanVariants([{ id: 'primary', name: 'AI 主方案', style: 'primary', desc: '', nodes: mapped }, ..._vs]);
                 setActivePlanId('primary');
@@ -1283,11 +1298,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     return cleaned || "[系统中枢]: 正在分析全员偏好矩阵与分合流图论，生成定制路书中...";
   }, [streamedText]);
 
-  const totalDays = useMemo(() => {
-    if (!dynamicRoutes || dynamicRoutes.length === 0) return [1];
-    const daysSet = new Set<number>(dynamicRoutes.map((r: any) => Number(r.day) || 1));
-    return Array.from(daysSet).sort((a, b) => a - b);
-  }, [dynamicRoutes]);
+  const totalDays = useMemo(() => journeyDays(dynamicRoutes || []), [dynamicRoutes]);
 
   const currentDayRoutes = useMemo(() => {
     if (!dynamicRoutes || dynamicRoutes.length === 0) return [];
@@ -1349,6 +1360,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       payload: {
         destinations: [],
         user_preferences: {
+          ...studioPreferences(studioDraft),
           mode: activeMode,
           role: activeRole, 
           intent,
@@ -1477,6 +1489,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         category: node.category,
         is_hotel: node.is_hotel,
         transport: node.transport,
+        arrival_leg: node.arrival_leg,
+        stay_note: node.stay_note,
+        schedule_note: node.schedule_note,
       })),
     };
     // what 传 null：局部调整有自己的进度提示，不再复用「已按你的要求换…」那条文案
@@ -1513,6 +1528,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         category: node.category,
         is_hotel: node.is_hotel,
         transport: node.transport,
+        arrival_leg: node.arrival_leg,
+        stay_note: node.stay_note,
+        schedule_note: node.schedule_note,
       })),
     };
     sendIncrementInstruction(`第 ${day} 天「${comment.node_name}」的调整建议：${comment.text}。其它天与其它节点保持原样。`, null);
@@ -1605,6 +1623,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         category: node.category,
         is_hotel: node.is_hotel,
         transport: node.transport,
+        arrival_leg: node.arrival_leg,
+        stay_note: node.stay_note,
+        schedule_note: node.schedule_note,
         cost: node.cost,
         cost_estimate: node.cost_estimate,
       })),
@@ -1649,6 +1670,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         payload: {
           destinations: [],
           user_preferences: {
+            ...studioPreferences(studioDraft),
             mode: activeMode,
             role: activeRole,
             intent: `${userIntent}（${instruction}）`,
@@ -1689,6 +1711,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       payload: {
         destinations: [],
         user_preferences: {
+          ...studioPreferences(studioDraft),
           mode: activeMode,
           role: activeRole,
           intent: lastStudioIntent.current || userIntent,
@@ -1731,7 +1754,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     const cityName = targetCityInfo?.name || '';
     // 天数必须按"这次要保存的路线"算：用界面上的 totalDays 会拿到上一版/流式中间态的天数，
     // 路书标题就会被写成「1日行程」。
-    const savedDays = Array.from(new Set(routesToSave.map((node: any) => Number(node?.day) || 1))).sort((a, b) => a - b);
+    const savedDays = journeyDays(routesToSave);
     const title = `${cityName || '我的行程'}${savedDays.length}日行程`;
     const content = JSON.stringify({
       summary: consensusSummary,
@@ -1827,6 +1850,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       if (!confirmResponse.ok) throw new Error(confirmPayload?.error?.message || confirmPayload?.error || '服务端未确认重规划');
       const confirmed = confirmPayload?.data || confirmPayload;
       const nextRoutes = Array.isArray(confirmed?.route) ? confirmed.route : [...dynamicRoutes];
+      setRealPath([]);
       setDynamicRoutes(nextRoutes);
       setReplanProposal(null);
       setApiError(`应急替代节点已由服务端确认并保存，保留 ${confirmed?.preserved_nodes ?? Math.max(0, dynamicRoutes.length - affected.length)} 个未受影响节点`);
@@ -1995,6 +2019,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   const handleSelectPlan = (id: string) => {
     const v = planVariants.find((x: any) => x.id === id);
     if (v && Array.isArray(v.nodes) && v.nodes.length > 0) {
+      setRealPath([]);
       setDynamicRoutes(v.nodes);
       setActivePlanId(id);
       setActiveDayIndex(0);

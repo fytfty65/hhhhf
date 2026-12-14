@@ -4,13 +4,13 @@ import { useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { ArrowRight, ArrowUpRight, Compass, Map, MapPin } from 'lucide-react';
 import { validLngLat } from '../lib/mapTiles';
-import { plannerCategory } from '../lib/journeyPlanner';
+import { plannerTime, plannerCategory } from '../lib/journeyPlanner';
 import { useJourneySeason } from './JourneySeasonProvider';
 import type { RoutePoint } from './reliefGlobeData';
 import styles from './JourneyRouteCard.module.css';
 
 const RouteMap = dynamic(() => import('./ReliefRouteMap'), { ssr: false, loading: () => <div className={styles.loading}>正在铺开今日地图…</div> });
-type Stop = RoutePoint & { type?: string; category?: string };
+type Stop = RoutePoint & { type?: string; category?: string; is_hotel?: boolean };
 type Props = {
   city: string;
   day: number;
@@ -47,7 +47,7 @@ export default function JourneyRouteCard({ city, day, stops, selectedIndex, onSe
       <ol className={styles.stops} ref={list}>
         {stops.map((stop, index) => <li key={`${day}-${index}`}><button className={styles.stop} onClick={() => onSelect(index)} aria-pressed={index === active} aria-label={`查看第 ${index + 1} 站：${stop.name}`}>
           <span className={styles.number}>{String(index + 1).padStart(2, '0')}</span>
-          <span className={styles.copy}><strong title={stop.name}>{stop.name}</strong><small>{stop.time || '时间待安排'}<i>·</i>{plannerCategory(stop.category || stop.type || stop.tags?.[0])}{!validLngLat(stop.lnglat) ? ' · 位置待确认' : ''}</small></span>
+          <span className={styles.copy}><strong title={stop.name}>{stop.name}</strong><small>{plannerTime(stop.time)}<i>·</i>{stop.is_hotel ? '住宿' : plannerCategory(stop.category || stop.type || stop.tags?.[0])}{!validLngLat(stop.lnglat) ? ' · 位置待确认' : ''}</small></span>
           <ArrowRight className={styles.activeArrow} size={14} aria-hidden="true"/>
         </button></li>)}
       </ol>

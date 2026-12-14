@@ -869,7 +869,7 @@ def redistribute_province_days(
                 break
 
         best_groups: List[List[Mapping[str, Any]]] = []
-        best_score: Tuple[float, float] = (float("inf"), float("inf"))
+        best_score: tuple[float, float] = (float("inf"), float("inf"))
         for start in (last_point, first_hotel_point):
             chain = _nearest_chain(list(in_region) + block_added, start=start)
             candidate = _best_split(chain, len(block_days), hotels_by_group=hotels_by_group)

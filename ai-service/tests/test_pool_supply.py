@@ -217,8 +217,10 @@ class WidenCandidatesTests(unittest.TestCase):
         with io.open(source, encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("LODGING_WIDENING_KEYWORDS", text, "住宿补检索没接线")
-        lodging_block = text.split("LODGING_WIDENING_KEYWORDS")[-1][:600]
-        self.assertIn("play_worthy", lodging_block)
+        # Anchor to the city widening call, not the later per-region search.
+        lodging_block = text.split("_hotel_widen = await widen_candidates(", 1)[1].split('pool_diagnostics["widened"]', 1)[0]
+        self.assertIn("keywords=LODGING_WIDENING_KEYWORDS", lodging_block)
+        self.assertIn('"play_worthy": False', lodging_block)
         self.assertIn("cleaned_hotels = list(cleaned_hotels) + _added_hotels", lodging_block)
 
 

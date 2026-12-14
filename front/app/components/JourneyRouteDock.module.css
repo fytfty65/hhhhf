@@ -14,7 +14,7 @@
 .track {position:relative;display:flex;align-items:stretch;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;max-width:100%;padding:4px 3px;scroll-padding-inline:3px;mask-image:linear-gradient(to right,transparent,#000 9px,#000 calc(100% - 9px),transparent);}
 .track::-webkit-scrollbar {display:none;}
 .item {display:flex;align-items:center;flex:none;}
-.stop.stop {position:relative;display:flex;align-items:center;gap:12px;width:200px;min-height:76px;padding:11px 12px;border:1px solid transparent;border-radius:14px;text-align:left;color:var(--ink);background:transparent;flex:none;}
+.stop.stop {position:relative;display:flex;align-items:center;gap:12px;width:222px;min-height:76px;padding:11px 12px;border:1px solid transparent;border-radius:14px;text-align:left;color:var(--ink);background:transparent;flex:none;}
 .stop:hover {background:color-mix(in srgb,var(--accent-soft) 45%,var(--paper));}
 .stop[aria-pressed='true'] {background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 23%,transparent);box-shadow:0 3px 9px -6px color-mix(in srgb,var(--accent) 45%,transparent),inset 0 0 0 1px #ffffff70;}
 .dock .stop:focus-visible {outline-offset:1px;}
@@ -42,7 +42,7 @@
 .dock[data-single='true'] .item,.dock[data-single='true'] .stop {width:100%;}
 .empty {display:flex;align-items:center;justify-content:center;gap:10px;min-height:70px;padding:5px 16px 18px;font-size:12px;color:var(--muted);}
 @keyframes arrive {from {opacity:0;translate:0 8px;} to {opacity:1;translate:0 0;}}
-@media(max-width:1100px) {.dock {max-width:calc(100% - 140px);}.stop.stop {width:185px;}.header {gap:14px;}}
+@media(max-width:1100px) {.dock {max-width:calc(100% - 140px);}.stop.stop {width:208px;}.header {gap:14px;}}
 @media(max-width:760px) {
   .dock {left:12px;right:12px;bottom:79px;transform:none;max-width:none;width:auto;padding:9px 8px 0;border-radius:20px;}
   .header {padding:0 5px 5px;gap:8px;}
@@ -53,3 +53,9 @@
   .dock[data-single='true'] {width:auto;}
 }
 @media(prefers-reduced-motion:reduce) {.dock {animation:none;}.stop.stop,.navigation>button {transition:none;}}
+
+.copy {overflow:hidden}
+.meta {min-width:0;overflow:hidden;font-variant-numeric:tabular-nums;line-height:1.5}
+.meta>span:first-child {max-width:100%;overflow:hidden;text-overflow:ellipsis;flex:none}
+.copy>strong {white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.35;overflow-wrap:anywhere}
+.leg>span[title] {display:block;overflow:hidden;text-overflow:ellipsis}

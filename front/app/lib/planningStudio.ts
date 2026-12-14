@@ -7,7 +7,7 @@ export const STUDIO_TRANSPORT = {
 } as const;
 export const STUDIO_STYLES = ['寻味探索', '悠闲慢游', '人文古迹', '自然风光'] as const;
 export type StudioPin = { name: string; lnglat: [number, number]; note: string; style: string; selected?: boolean; companions?: string[]; outline?: [number, number][] };
-export type StudioDraft = { city: string; days: number; date: string; travelers: number; party: string; transport: Transport; styles: string[]; weights: Record<string, number>; pins: string[] };
+export type StudioDraft = { city: string; days: number; date: string; travelers: number; party: string; transport: Transport | Transport[]; styles: string[]; weights: Record<string, number>; pins: string[] };
 // Editorial inspiration locations, not live recommendations or verified businesses.
 const chengdu: StudioPin[] = [
   { name:'奎星楼街', lnglat:[104.0526,30.6704], note:'街巷寻味', style:'寻味探索' },
@@ -29,12 +29,35 @@ export function studioPins(city:string):StudioPin[] {
   if (!known) return [];
   return (PROVINCE_DATA[known.province]?.hotspots ?? []).filter(p=>Math.hypot((p.lnglat[0]-known.center[0])*.85,p.lnglat[1]-known.center[1])<.7).map(p=>({name:p.name,lnglat:p.lnglat,note:p.type==='food'?'寻味灵感':'城市风景',style:p.type==='food'?'寻味探索':'人文古迹'}));
 }
+// Older saved drafts contain a single key. The first selection breaks ties for equal travel times.
+export function studioTransport(value?: StudioDraft['transport']) {
+  const selected = [...new Set((Array.isArray(value) ? value : [value]).filter(
+    (key): key is Transport => !!key && Object.hasOwn(STUDIO_TRANSPORT, key),
+  ))];
+  const modes: Transport[] = selected.length ? selected : ['transit'];
+  const options = modes.map(key => STUDIO_TRANSPORT[key]);
+  return {
+    modes,
+    label: options.map(option => option.label).join('、'),
+    radius: Math.max(...options.map(option => option.radius)),
+  };
+}
+export function studioPreferences(draft?: StudioDraft | null) {
+  return draft ? {
+    transport_modes: studioTransport(draft.transport).modes,
+    start_date: draft.date || undefined,
+    trip_days: draft.days,
+  } : {};
+}
+
 export function buildStudioIntent(d:StudioDraft, notes:string) {
+  const travel = studioTransport(d.transport);
   const total = d.styles.reduce((sum,s)=>sum+(d.weights[s] ?? 5),0) || 1;
   return [
     `本次确认目的地：${d.city.trim()}，计划游玩${d.days}天，${d.travelers}人同行（${d.party}）。目的地、天数和人数以本次确认为准。`,
     d.date ? `出发日期：${d.date}。` : '',
-    `市内出行：${STUDIO_TRANSPORT[d.transport].label}；优先把每天活动安排在约${STUDIO_TRANSPORT[d.transport].radius}公里的参考范围内，实际可达性以道路和交通为准。`,
+    `市内出行：${travel.label}，按路程灵活搭配。市内活动参考半径约${travel.radius}公里，实际可达性以道路和交通为准。`,
+    d.days > 1 ? '除非我另有住宿安排，每晚请推荐末站附近的住处，可以连住。次日从住处出发，预留转场时间，路远时减少游玩安排。' : '',
     `旅行风格：${d.styles.map(s=>`${s} ${Math.round((d.weights[s]??5)/total*100)}%`).join('、') || '均衡体验'}。`,
     d.pins.length ? `想去的地方：${d.pins.join('、')}。请核对开放情况并优先安排。` : '',
     notes.trim() ? `旅行心愿：${notes.trim()}` : '',

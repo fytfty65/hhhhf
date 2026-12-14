@@ -12,6 +12,7 @@ test('parseDays 中文数字与复合表达', () => {
   assert.equal(parseDays('五日游'), 5);
   assert.equal(parseDays('两天一夜'), 2);
   assert.equal(parseDays('三天两晚'), 3);
+  assert.equal(parseDays('四川十四天十三晚'), 14);
 });
 
 test('parseDays 未识别返回 0', () => {
