@@ -22,8 +22,9 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
 
+from core.train_12306 import search_trains
 from core.web_price_tool import fetch_baidu, fetch_bing, fetch_sogou
 
 # 检索源顺序：百度摘要最全（能直接给“421—598元”这种区间），
@@ -72,12 +73,15 @@ _EMPTY_TTL_SECONDS = 10 * 60
 
 
 class TransportPriceRequest(BaseModel):
-    origin: str = ""
-    destination: str = ""
-    start_date: str = ""
-    travelers: int = 1
-    currency: str = "CNY"
-    preferences: Dict[str, Any] = Field(default_factory=dict)
+    # 网关下发的 context 里这些字段可能为 null（例如 preferences 为空时），
+    # 用 Optional + 兜底值，避免 FastAPI 直接 422 把整条交通页打成静态估算。
+    model_config = ConfigDict(extra="ignore")
+    origin: Optional[str] = None
+    destination: Optional[str] = None
+    start_date: Optional[str] = None
+    travelers: Optional[int] = None
+    currency: Optional[str] = None
+    preferences: Optional[Dict[str, Any]] = None
 
 
 def _text_of(row: Dict[str, Any]) -> str:
@@ -262,6 +266,22 @@ async def _rows_until_price(
         if _best_price(origin, destination, mode, merged) is not None:
             break
     return merged
+
+
+@router.post("/planning/train-tickets")
+async def train_tickets(req: TransportPriceRequest) -> Dict[str, Any]:
+    """12306 官方真实票价：具体车次 + 发到时间 + 二等座价格 + 余票。"""
+    origin = (req.origin or "").strip()
+    destination = (req.destination or "").strip()
+    date = (req.start_date or "").strip()
+    if not date:
+        from datetime import date as _date, timedelta
+
+        date = (_date.today() + timedelta(days=1)).isoformat()
+    if not origin or not destination:
+        return {"trains": [], "query_date": date}
+    trains = await search_trains(origin, destination, date, limit=3)
+    return {"trains": trains, "query_date": date}
 
 
 @router.post("/planning/transport-prices")

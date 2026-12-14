@@ -427,12 +427,26 @@ func TransportOptionsHandler(c *gin.Context) {
 		{ID: uuid.NewString(), Name: "航班 + 地铁", Score: 0.86, Duration: 210, Tags: []string{"快速"}, Reasons: []string{"换乘次数少", "预留机场安检时间"}, Source: candidateSource("omniroute-estimator", true), Extra: mergeMaps(map[string]any{"segments": []string{"航班", "地铁"}, "transfer_buffer_minutes": 90, "carbon_kg_estimate": 128, "booking_url": flightURL, "booking_label": "前往 Trip.com 核验航班"}, priceEvidence("estimated", "区间估算", flightURL, "¥500–1200/人"))},
 		{ID: uuid.NewString(), Name: "自驾 + 景区接驳", Score: 0.78, Duration: 330, Tags: []string{"灵活"}, Reasons: []string{"适合多人同行", "可携带更多行李"}, Source: candidateSource("omniroute-estimator", true), Extra: mergeMaps(map[string]any{"segments": []string{"自驾", "景区接驳"}, "transfer_buffer_minutes": 20, "carbon_kg_estimate": 96, "booking_url": driveURL, "booking_label": "在高德核验路线"}, priceEvidence("unknown", "暂无可核实价格", driveURL, "未提供"))},
 	}
+	// 优先用 12306 官方查询替换笼统的“铁路”估算（真实车次 + 真实票价）；
+	// 机票/自驾再用联网搜索补参考价（区间 + 出处，标未核实）。
+	priceSource := "estimate"
+	tickets := fetchTrainTickets(c.Request.Context(), ctx)
+	if len(tickets) > 0 {
+		if replaced := replaceRailWithTrainTickets(options, tickets); len(replaced) != len(options) {
+			options = replaced
+			priceSource = "12306"
+		}
+	}
+	applied := applyTransportWebPrices(options, fetchTransportWebPrices(c.Request.Context(), ctx))
+	if applied > 0 && priceSource == "estimate" {
+		priceSource = "web_search"
+	}
 	if pref, exists := ctx.Preferences["low_carbon"]; exists && pref == true {
 		sort.SliceStable(options, func(i, j int) bool { return options[i].Tags[0] == "低碳" })
 	}
 	options = planningService.RankCandidatesWithBehavior(options, ctx.Preferences, candidateBehaviorFeatures(ctx.UserID, ctx.TripID, "transport"))
 	options = annotatePlanningCandidates(options, "transport", ctx)
-	planningData(c, gin.H{"context": ctx, "options": options, "optimization": gin.H{"objective": "time_cost_carbon", "dimensions": []string{"fare", "duration", "transfer_buffer", "carbon_kg", "delay_risk"}, "fallback": true}})
+	planningData(c, gin.H{"context": ctx, "options": options, "price_source": priceSource, "optimization": gin.H{"objective": "time_cost_carbon", "dimensions": []string{"fare", "duration", "transfer_buffer", "carbon_kg", "delay_risk"}, "fallback": true}})
 }
 
 func LodgingOptionsHandler(c *gin.Context) {
