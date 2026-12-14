@@ -181,6 +181,23 @@
 .chapter { padding: 8px 28px 6px; animation: curtain 250ms ease both; }
 .chapter h3 { margin: 0; font-family: 'Noto Serif SC','Source Han Serif SC','Songti SC',STSong,SimSun,serif; font-size: clamp(26px,3vw,32px); font-weight: 700; letter-spacing: -.025em; line-height: 1.28; }
 .intro { margin-top: 7px; color: var(--ink-2); font-size: 14px; }
+.pageJump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px dashed color-mix(in srgb,var(--book-tone) 45%,var(--book-border));
+  border-radius: 12px;
+  background: color-mix(in srgb,var(--book-tone) 9%,var(--book-paper));
+  color: var(--book-text);
+  font-size: 13px;
+  font-weight: 650;
+}
+.pageJump:hover:not(:disabled) { background: color-mix(in srgb,var(--book-tone) 17%,var(--book-paper)); }
 .illustration {
   display: flex;
   align-items: center;

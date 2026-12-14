@@ -84,6 +84,13 @@ const chapters = {
 type ChapterId = keyof typeof chapters;
 const chapterIds = Object.keys(chapters) as ChapterId[];
 
+export type GuidePage = 'profile' | 'community';
+// 章节对应的功能页面：有映射时显示一键前往按钮
+const CHAPTER_PAGES: Partial<Record<ChapterId, { page: GuidePage; label: string }>> = {
+  profile: { page: 'profile', label: '我的路书' },
+  community: { page: 'community', label: '社区' },
+};
+
 const INVITATION_KEY = 'omni_web_guide_invitation_dismissed';
 const LOBBY_TARGETS = ['destination', 'preferences', 'begin-plan', 'room-code'] as const;
 export type LobbyGuideTarget = (typeof LOBBY_TARGETS)[number];
@@ -132,10 +139,11 @@ type WebGuideProps = {
   invitationHost?: HTMLElement | null;
   handoffTarget?: LobbyGuideTarget | null;
   onHandoff?: () => void;
+  onOpenPage?: (page: GuidePage) => void;
   portal?: { season: Season; changeSeason: (season: Season) => void; enterAsGuest: (target: LobbyGuideTarget) => Promise<boolean> };
 };
 
-export default function WebGuide({ startAt, canJump = true, invitationHost, handoffTarget, onHandoff, portal }: WebGuideProps) {
+export default function WebGuide({ startAt, canJump = true, invitationHost, handoffTarget, onHandoff, onOpenPage, portal }: WebGuideProps) {
   const journey = useJourneySeason();
   const season = portal?.season ?? journey.season;
   const story = JOURNEY_SEASONS[season];
@@ -156,6 +164,7 @@ export default function WebGuide({ startAt, canJump = true, invitationHost, hand
   const [photoReady, setPhotoReady] = useState(false);
   const index = chapterIds.indexOf(chapterId);
   const chapter: GuideChapter = chapters[chapterId];
+  const chapterPage = CHAPTER_PAGES[chapterId];
 
   useEffect(() => {
     if (startAt !== 'lobby') return;
@@ -251,6 +260,12 @@ export default function WebGuide({ startAt, canJump = true, invitationHost, hand
     focusTarget(element, season);
   }
 
+  function openPage(page: GuidePage) {
+    setDocked(false);
+    dialog.current?.close();
+    onOpenPage?.(page);
+  }
+
   function handleKey(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     let next = index;
@@ -340,6 +355,9 @@ export default function WebGuide({ startAt, canJump = true, invitationHost, hand
               <h3>{chapter.title}</h3>
               <p className={styles.intro}>{chapter.intro}</p>
               <GuideIllustration chapter={chapterId} />
+              {chapterPage && onOpenPage && <button type="button" className={styles.pageJump} disabled={busy} onClick={() => openPage(chapterPage.page)}>
+                <ArrowUpRight size={15} aria-hidden="true" />一键前往「{chapterPage.label}」页面
+              </button>}
               <ol className={styles.steps}>
                 {chapter.steps.map(({ title, detail, action }, i) => <li key={title}>
                   <span className={styles.stepNumber} aria-hidden="true">{i + 1}</span>

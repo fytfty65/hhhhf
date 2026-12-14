@@ -35,8 +35,6 @@ import EditIntentModal from './components/EditIntentModal';
 import OmniLogo from './components/OmniLogo';
 import AuthPortalScreen from './components/AuthPortalScreen';
 import RoomConnectionStatus from './components/RoomConnectionStatus';
-// 顶部「服务状态」：真实健康检查，不再用一句「服务在线」概括所有能力
-import ServiceHealthIndicator from './components/ServiceHealthIndicator';
 
 // 个人主页与社区组件
 import ModernProfileScreen from './components/ProfileScreen';
@@ -493,9 +491,12 @@ export default function ContextualLobby() {
               </div>
 
               <div className="flex items-center gap-2 sm:gap-3">
-                <WebGuide startAt="lobby" invitationHost={guideInvitationHost} handoffTarget={guestGuideTarget} onHandoff={clearGuestGuideTarget} />
+                <WebGuide startAt="lobby" invitationHost={guideInvitationHost} handoffTarget={guestGuideTarget} onHandoff={clearGuestGuideTarget} onOpenPage={(page) => {
+                  if (page === 'profile') setShowProfile(true);
+                  else setShowCommunity(true);
+                }} />
                 <JourneySeasonSelect />
-                <ServiceHealthIndicator />
+
 
                 <div className="relative">
                   <button
