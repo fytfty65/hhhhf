@@ -7,8 +7,11 @@ export const STUDIO_TRANSPORT = {
 } as const;
 export const STUDIO_STYLES = ['寻味探索', '悠闲慢游', '人文古迹', '自然风光'] as const;
 export type StudioPin = { name: string; lnglat: [number, number]; note: string; style: string; selected?: boolean; companions?: string[]; outline?: [number, number][] };
-export type JourneyEdit = {action:'swap'|'shorter'|'later'|'break'|'booked'|'restore'; day:number; index:number; name?:string; search?:string};
+export type JourneyEdit = {action:'swap'|'shorter'|'later'|'break'|'booked'|'restore'|'wake'|'delay'|'skip'|'stay'; day:number; index:number; name?:string; search?:string; wake?:string; minutes?:number; choice?:[string,number[]]; revision?:string};
 export type TripOptions = {
+  returnStation?:string; returnTime?:string; returnBuffer?:number;
+  origin?:string; prepMinutes?:number; dayDepartures?:Record<string,string>;
+  appointments?:Record<string,string>; meetingPlaces?:Record<string,string>;
   departure?:string; pace?:'relaxed'|'steady'|'deep'|'fast'; returnBy?:string; budget?:number; intercity?:string;
   stay?:{habit?:string; address?:string; kind?:string; area?:string; needs?:string; rooms?:number; nightly?:number};
 };
@@ -65,8 +68,12 @@ export function buildStudioIntent(d:StudioDraft, notes:string) {
     `本次确认目的地：${d.city.trim()}，计划游玩${d.days}天，${d.travelers}人同行（${d.party}）。目的地、天数和人数以本次确认为准。`,
     d.date ? `出发日期：${d.date}。` : '',
     `市内出行：${travel.label}，按路程灵活搭配。市内活动参考半径约${travel.radius}公里，实际可达性以道路和交通为准。`,
+    d.options?.origin?.trim() ? '首日出发地：'+d.options.origin.trim() : '',
     departure ? '最早出发时间 '+departure : '',
+    ...Object.entries(d.options?.dayDepartures??{}).filter(([key,t])=>Number(key)<=d.days && t).map(([key,t])=> (key==='0'?'每天':'第'+key+'天')+'最早 '+t+' 出发。'),
+    ...Object.entries(d.options?.appointments??{}).filter(([key,t])=>Number(key)<=d.days && t).map(([key,t])=>'第'+key+'天 '+t+' 预约 '+(d.options?.meetingPlaces?.[key]||'地点待确认')+'，提前15分钟到场。'),
     returnBy ? '最后一天请在 '+returnBy+' 之前结束游玩，留出返程时间。' : '',
+    d.options?.returnTime&&d.options.returnStation ? '返程从'+d.options.returnStation+'出发，'+d.options.returnTime+' 的班次，另留 '+(d.options.returnBuffer??40)+' 分钟进站。' : '',
     pace ? '旅行节奏 '+paceLabels[pace] : '',
     intercity ? '跨城优先考虑'+intercity+'，请注明需要确认的班次。' : '',
     budget ? '总预算 '+budget+' 元。' : '',

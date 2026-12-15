@@ -23,7 +23,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence
 
 from .poi_pool import haversine_km
 
@@ -262,7 +262,7 @@ def pick_anchors(
     if quota is None or quota >= len(ordered):
         selected = list(ordered)
     else:
-        selected: List[Dict[str, Any]] = []
+        selected = []
         capital_row = None
         for row in ordered:
             if capital and capital in (str(row.get("name") or ""), str(row.get("short") or "")):
@@ -649,10 +649,10 @@ def _group_travel_km(
 
 
 def _best_split(
-    chain: Sequence[Mapping[str, Any]],
+    chain: Sequence[Dict[str, Any]],
     groups: int,
     hotels_by_group: Optional[Sequence[Sequence[Mapping[str, Any]]]] = None,
-) -> List[List[Mapping[str, Any]]]:
+) -> List[List[Dict[str, Any]]]:
     """把一条地理线切成 `groups` 段，让**最赶的一天**里程最小（DP，穷举切点）。
 
     单看"组内最大两两间距"不够：实测阿坝 4 个景区两两都 ≤80km，但串起来 161km，
@@ -692,15 +692,15 @@ def _best_split(
                 if cost < dp[i][g]:
                     dp[i][g] = cost
                     cut[i][g] = j
+    result: List[List[Dict[str, Any]]] = []
     if dp[n][groups] == infinity:  # 兜底：按人数均分
         base, remainder = divmod(n, groups)
-        result, cursor = [], 0
+        cursor = 0
         for index in range(groups):
             size = base + (1 if index < remainder else 0)
             result.append(list(chain[cursor:cursor + size]))
             cursor += size
         return result
-    result: List[List[Mapping[str, Any]]] = []
     i, g = n, groups
     while g > 0:
         j = cut[i][g]
@@ -724,7 +724,7 @@ def redistribute_province_days(
     category_of: Optional[Callable[[Mapping[str, Any]], str]] = None,
     pool: Sequence[Mapping[str, Any]] = (),
     budget_km: float = 176.0,
-    region_allow: Optional[Mapping[str, Sequence[str]]] = None,
+    region_allow: Optional[Mapping[str, Collection[str]]] = None,
 ) -> Dict[str, Any]:
     """按"哪天在哪片"把同一片区的白天节点重新分摊到该片区的每一天（方案 1）。
 
@@ -743,7 +743,9 @@ def redistribute_province_days(
     块内两天本来就合规（都在本片区、每天有玩点、单日不超预算）时**不动**，避免无谓抖动。
     """
     if category_of is None:
-        from .itinerary_balance import poi_category as category_of
+        from .itinerary_balance import poi_category
+
+        category_of = poi_category
 
     planned = {
         int(key): str(value).strip()
@@ -868,7 +870,7 @@ def redistribute_province_days(
                 first_hotel_point = point
                 break
 
-        best_groups: List[List[Mapping[str, Any]]] = []
+        best_groups: List[List[Dict[str, Any]]] = []
         best_score: tuple[float, float] = (float("inf"), float("inf"))
         for start in (last_point, first_hotel_point):
             chain = _nearest_chain(list(in_region) + block_added, start=start)

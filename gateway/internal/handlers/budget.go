@@ -121,6 +121,8 @@ func AddExpenseHandler(c *gin.Context) {
 		Amount      *float64 `json:"amount"` // legacy major-unit field
 		Currency    string   `json:"currency"`
 		Note        string   `json:"note"`
+		RequestID   string   `json:"request_id"`
+		Items       []string `json:"items"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数不完整", "code": "INVALID_EXPENSE_REQUEST"})
@@ -161,8 +163,7 @@ func AddExpenseHandler(c *gin.Context) {
 		Currency:    currency,
 		Note:        req.Note,
 	}
-	if err := database.DB.Create(&exp).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "消费记录失败"})
+	if !recordExpense(c, &exp, req.RequestID, req.Items) {
 		return
 	}
 
@@ -245,9 +246,17 @@ func ListExpensesHandler(c *gin.Context) {
 	}
 
 	var expenses []models.ExpenseRecord
-	database.DB.Where("user_id = ? AND trip_id = ?", userID, tripID).Order("created_at asc").Find(&expenses)
-
-	c.JSON(http.StatusOK, gin.H{"expenses": expenses})
+	if err := database.DB.Where("user_id = ? AND trip_id = ?", userID, tripID).Order("created_at asc").Find(&expenses).Error; err != nil {
+		c.JSON(500, gin.H{"error": "暂时无法读取账本"})
+		return
+	}
+	values := map[string]int64{}
+	for _, e := range expenses {
+		values[e.ID] = service.ConvertCents(e.AmountCents, e.Currency, "CNY")
+	}
+	summary := service.BudgetSummaryFor(userID, tripID)
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"expenses": expenses, "cny_cents": values, "budget_cents": service.ConvertCents(summary.TotalBudgetCents, summary.Currency, "CNY")})
 }
 
 // BudgetSummaryHandler 获取预算汇总与超支预警（预算管家核心）。

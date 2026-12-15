@@ -37,7 +37,7 @@ const sqliteReadConns = 4
 // Increment this value when a schema change needs an explicit, auditable
 // migration step. Migrations are applied one version at a time so a partially
 // upgraded deployment can resume safely on the next start.
-const schemaVersion = 23
+const schemaVersion = 24
 
 // Reader returns the pool that read-only queries should use. Writes must go
 // through DB, which has exactly one connection.
@@ -186,6 +186,20 @@ func migrateSchema(tx *gorm.DB, version int) error {
 		// 特征图谱的节点操作：UserPreference 新增 trait_weights / trait_hidden 两列，
 		// 用来持久化「权重新标定」与「移出节点」，否则刷新就还原。
 		return tx.AutoMigrate(&models.UserPreference{})
+	case 24:
+		// Keep the v20 foreign keys intact. GORM cannot rebuild this SQLite table.
+		if tableExists(tx, "expense_records") && !columnExists(tx, "expense_records", "covers") {
+			if err := tx.Exec("ALTER TABLE expense_records ADD COLUMN covers TEXT NOT NULL DEFAULT ''").Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Exec(`CREATE TABLE IF NOT EXISTS expense_links (
+			user_id TEXT NOT NULL, trip_id TEXT NOT NULL, item TEXT NOT NULL, expense_id TEXT NOT NULL,
+			PRIMARY KEY(user_id,trip_id,item), FOREIGN KEY(expense_id) REFERENCES expense_records(id) ON DELETE CASCADE
+		)`).Error; err != nil {
+			return err
+		}
+		return tx.AutoMigrate(&models.RoomDecision{})
 	default:
 		return fmt.Errorf("unknown schema migration %d", version)
 	}

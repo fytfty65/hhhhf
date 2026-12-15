@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Sequence
 
 from .agent_contracts import AgentInput
 
@@ -217,7 +217,8 @@ def llm_handler(
             )
 
         try:
-            confidence = float(parsed.get("confidence") if parsed.get("confidence") is not None else 0.5)
+            raw_confidence = parsed.get("confidence")
+            confidence = float(raw_confidence if raw_confidence is not None else 0.5)
         except (TypeError, ValueError):
             confidence = 0.5
         confidence = max(0.0, min(1.0, confidence))

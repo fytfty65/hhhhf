@@ -30,6 +30,7 @@ export function travelerName(name?: string, fallback = '同行伙伴'): string {
 }
 
 export type ArrivalLeg = {
+  from_last_stop?:boolean;
   origin: string; from_hotel: boolean; label: string;
   depart?: string; arrive?: string | null; minutes?: number;
   source: 'route' | 'estimate' | 'unknown' | 'connection';

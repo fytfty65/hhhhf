@@ -18,7 +18,11 @@ import uuid
 import numpy as np
 import redis.asyncio as redis
 from duckduckgo_search import DDGS
-from typing import List, Dict, Any, Optional, Mapping, Sequence, Tuple
+from typing import TYPE_CHECKING, List, Dict, Any, Optional, Mapping, Sequence, Tuple, cast
+
+if TYPE_CHECKING:
+    from openai.types.chat import ChatCompletionMessageParam
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from openai import AsyncOpenAI, BadRequestError
@@ -58,7 +62,6 @@ from core.province_scope import (
     anchor_quota,
     assign_cluster_days,
     choose_region_line,
-    cluster_places,
     estimate_rail_hours,
     pick_anchors,
     province_of,
@@ -92,7 +95,7 @@ from core.poi_pool import (
 # 行程配比口径（用户明确的口味）：默认自然=人文各半并穿插美食/住宿；自然景观只算景区
 # （城市公园另算一档）；用户明确说了就加权。纯函数在 core/route_composition，便于单测。
 from core.journey_continuity import finish_itinerary, preferences as journey_preferences
-from core.journey_edits import NoChange, edit_journey
+from core.journey_edits import NoChange, edit_journey, preview_journey
 from core.journey_wishes import options as journey_options, read_wishes, number as bounded_number
 from core.route_composition import (
     clamp_targets_by_supply,
@@ -618,7 +621,7 @@ async def specialist_llm_complete(messages: Sequence[Mapping[str, str]]) -> str:
     """专业智能体的 LLM 调用适配器（与主推演共用模型/端点/参数）。"""
     response = await client.chat.completions.create(
         model=MODEL_NAME,
-        messages=[dict(item) for item in messages],
+        messages=[cast("ChatCompletionMessageParam", dict(item)) for item in messages],
         temperature=llm_cfg.temperature(),
         max_tokens=llm_cfg.max_tokens(),
     )
@@ -2675,6 +2678,25 @@ def _friendly_llm_error(err: Optional[BaseException]) -> str:
     return "服务暂时不可用，请稍后重试"
 
 
+@router.post("/agent/journey-preview")
+async def journey_preview(request: dict):
+    """Read-only, returned to one traveller. No room stream or plan persistence."""
+    prefs = request.get("preferences")
+    if not isinstance(prefs, dict) or len(str(prefs.get("intent", ""))) > 8000:
+        raise HTTPException(status_code=400, detail="请精简旅行心愿")
+    if request.get("kind") == "wishes":
+        wishes = read_wishes(prefs)
+        return {k: wishes[k] for k in ("departures", "wakes", "orders", "appointments", "issues")}
+    days = bounded_number(prefs.get("trip_days"), 0, 15)
+    city = str(request.get("city") or "").strip()[:50]
+    if request.get("kind") != "change" or not days or not city:
+        raise HTTPException(status_code=400, detail="缺少目的地或行程天数")
+    try:
+        return await preview_journey(prefs, days, city, ExpertToolbox())
+    except NoChange as exc:
+        return {"problem": str(exc), "choices": []}
+
+
 @router.post("/agent/negotiate")
 async def run_negotiate(msg: GatewayMessage):
     toolbox = ExpertToolbox()
@@ -4597,7 +4619,7 @@ async def run_negotiate(msg: GatewayMessage):
                             pareto_daytime = _line_rows
                             pool_diagnostics.setdefault("province_scope", {})["sub_clusters"] = _line_notes
                             print(
-                                f"🗺️ [省域候选] 子片区收敛（每州只走一条线）："
+                                "🗺️ [省域候选] 子片区收敛（每州只走一条线）："
                                 + "；".join(_line_notes)
                                 + f"｜前沿移出跨线候选 {_before_line - len(pareto_daytime)} 个",
                                 flush=True,
@@ -4664,7 +4686,7 @@ async def run_negotiate(msg: GatewayMessage):
                     if isinstance(_x, Mapping) and "," not in str(_x.get("location") or "")
                 )
                 print(
-                    f"🗺️ [省域候选] 空间排序后真景区片区："
+                    "🗺️ [省域候选] 空间排序后真景区片区："
                     + "、".join(f"{name}({count})" for name, count in _after_regions.items())
                     + f"｜缺坐标被丢 {_dropped_no_loc} 个",
                     flush=True,
@@ -5416,10 +5438,10 @@ async def run_negotiate(msg: GatewayMessage):
   ]
 }}
 """
-        except Exception as e:
+        except Exception:
             print("🔥 [算法计算崩溃 Traceback]:")
             traceback.print_exc()
-            yield json.dumps({"token": f"\n[系统异常] 算法引擎计算失败，已停止本次推演，请稍后重试。\n[FINAL_JSON]\n{{\"status\": \"error\", \"negotiation_summary\": \"算法计算异常\", \"route\": []}}\n"}, ensure_ascii=False) + "\n"
+            yield json.dumps({"token": "\n[系统异常] 算法引擎计算失败，已停止本次推演，请稍后重试。\n[FINAL_JSON]\n{\"status\": \"error\", \"negotiation_summary\": \"算法计算异常\", \"route\": []}\n"}, ensure_ascii=False) + "\n"
             return
 
         try:
@@ -8152,11 +8174,6 @@ async def run_negotiate(msg: GatewayMessage):
                         #    发现同一天塞了多个远景区就**移出多余的**（保留最近的，每天至少留一个），
                         #    并把这件事写进事件流与「遗留问题」—— 这才是闭环里的"硬约束过滤"阶段。
                         try:
-                            from core.travel_feasibility import (
-                                evaluate_travel_feasibility,
-                                repair_day_overload,
-                            )
-
                             _center_for_check: List[float] = []
                             _center_text_check = str(geo_info.get("center") or coord or "")
                             if "," in _center_text_check:
@@ -9615,8 +9632,6 @@ async def run_negotiate(msg: GatewayMessage):
                     #    两个数不一样还会再演一次"两把尺子"。
                     #    这里按最终路线重算，并把上一次的旧数字留在 `before_*` 里便于核对。
                     try:
-                        from core.travel_feasibility import evaluate_travel_feasibility as _travel_again
-
                         _travel_ctx = _quality_context_for_final if isinstance(_quality_context_for_final, dict) else {}
                         _travel_center = None
                         _facts_center = (((final_data.get("facts") or {}).get("destination") or {}).get("center") or {})

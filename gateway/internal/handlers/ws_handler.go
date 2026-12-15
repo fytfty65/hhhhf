@@ -371,6 +371,11 @@ func HandleWebSocket(c *gin.Context) {
 				Payload interface{} `json:"payload"`
 			}
 			_ = json.Unmarshal(message, &p)
+			body, valid := p.Payload.(map[string]interface{})
+			base, _ := body["decision_base"].(string)
+			if !valid || !publishDecisionBase(roomID, userID, base) {
+				continue
+			}
 			GlobalHub.Broadcast <- models.WSMessage{
 				Type:    "room_plan",
 				RoomID:  roomID,
