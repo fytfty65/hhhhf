@@ -207,7 +207,7 @@ def plan_fallback_picks(
 
     def take_any(region: str = "", day: int = 1) -> Optional[Dict[str, Any]]:
         nonlocal cursor
-        best: Optional[Dict[str, Any]] = None
+        best: Optional[tuple[tuple[float, float], Dict[str, Any]]] = None
         for category in ("scenic", "cultural", "food", "shopping", "city_park", "other"):
             pool_items = [item for item in buckets.get(category, []) if _key(item) not in used]
             if not pool_items:
@@ -221,8 +221,8 @@ def plan_fallback_picks(
                     continue
             for item in pool_items:
                 score = (_distance_km(cursor, _coords(item)), -_rating(item))
-                if best is None or score < best[0]:  # type: ignore[index]
-                    best = (score, item)  # type: ignore[assignment]
+                if best is None or score < best[0]:
+                    best = (score, item)
         if best is None:
             return None
         used.add(_key(best[1]))

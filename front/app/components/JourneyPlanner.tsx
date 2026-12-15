@@ -9,9 +9,11 @@ import type { RoomComment } from '../lib/stores/roomCollaboration';
 import { useJourneySeason } from './JourneySeasonProvider';
 import JourneyRouteCard from './JourneyRouteCard';
 import JourneyRouteDock from './JourneyRouteDock';
-import type { JourneyEdit } from '../lib/planningStudio';
-import { journeyMoney, money, shownPrice, swapLabel, tripChecklist, type DayInfo } from '../lib/journeyTools';
-import { BudgetSheet, downloadTrip, JourneyOverview, SwapPanel } from './JourneyPanels';
+import type { JourneyEdit, StudioDraft } from '../lib/planningStudio';
+import { journeyMoney, money, moneyRange, shownPrice, swapLabel, tripChecklist, type DayInfo } from '../lib/journeyTools';
+import { BudgetSheet } from './TravelBudget';
+import { ChangeSheet, DecisionCard, ReturnCard, useDecisions, type Change } from './TravelChanges';
+import { downloadTrip, JourneyOverview, SwapPanel } from './JourneyPanels';
 import { legSummary, plannerTime, travelerName, plannerPhoto, plannerCategory } from '../lib/journeyPlanner';
 import styles from './JourneyPlanner.module.css';
 
@@ -26,6 +28,8 @@ export interface JourneyPlannerProps {
   budgetTotal: number | null; members: RoomMember[]; roomCode: string; connected: boolean;
   comments: RoomComment[]; suggestions?: ReactNode; onComment?: (name: string, text: string, day?: number) => boolean;
   onSave: () => Promise<boolean>; onShare: () => void; onBudget: () => void; onBack: () => void; onTools: () => void; onReset: () => void;
+  draft?:StudioDraft|null; intent?:string;
+  tripId?:string;accountOpen?:boolean;decisionBase?:string;host?:boolean;visitedKeys?:string[];
   onEdit?:(edit:JourneyEdit)=>void; canUndo?:boolean; editMessage?:string; dismissEdit?:()=>void; checkKey?:string;
   onSwap: (name: string) => void; onVisited: (name: string) => void; visited: Set<string>;
   error?: string | null; busy?: boolean; preview?: boolean; followControl?: ReactNode;
@@ -71,7 +75,7 @@ function DayStart({ first }: { first: JourneyStop }) {
     {start>0&&<span><Clock3 size={14}/>不早于 {String(Math.floor(start/60)).padStart(2,'0')}:{String(start%60).padStart(2,'0')} 出发</span>}
     {first.wish_order&&<strong>按你的心愿 · {first.wish_order}</strong>}
     {leg && <>
-      <span><Navigation size={14}/>{leg.from_hotel ? '从昨晚的住处出发' : '从昨天的末站估算'}</span>
+      <span><Navigation size={14}/>{first.day===1?'从首日出发地出发':leg.from_hotel ? '从昨晚的住处出发' : '从昨天的末站估算'}</span>
       <div className={styles.transferTimes}>
         <time>{leg.depart || '待定'}</time><strong>{leg.origin}</strong>
         <time>{leg.arrive || '待定'}</time><strong>{first.name}</strong>
@@ -86,6 +90,11 @@ export default function JourneyPlanner(p: JourneyPlannerProps) {
   const { season, enterSeason, story } = useJourneySeason();
   const [overview,setOverview]=useState(false);
   const [whole,setWhole]=useState(false);
+  const [adjustTime,setAdjustTime]=useState(false);
+  const [addingStay,setAddingStay]=useState(false);
+  const [change,setChange]=useState<{edit:Change;version?:number}>();
+  const ballot=useDecisions(p.roomCode,p.decisionBase,p.connected);
+  const openChange=(edit:Change,version?:number)=>setChange({edit,version});
   const [changeIndex,setChangeIndex]=useState<number|null>(null);
   const [height,setHeight]=useState<'low'|'half'|'full'>('half');
   const pointer=useRef(0);
@@ -107,16 +116,21 @@ export default function JourneyPlanner(p: JourneyPlannerProps) {
   const area=stops[0]?.region_city||p.city;
   const forecast=p.weather?.forecast?.find(f=>f.date&&f.date===stops[0]?.trip_date&&f.city?.replace(/市$/, "")===area.replace(/市$/, ""));
   const weather=forecast?[forecast.text,forecast.temp].filter(Boolean).join(' · '):'';
-  const {budget,reserve,subtotal,priced}=journeyMoney(p.routes);
-  const cost=budget?money(budget):priced?money(subtotal):reserve?money(reserve):'查看费用';
-  const costLabel=budget?'全程预算':priced?'参考小计':reserve?'住宿预留':'';
+  const [accountLimit,setAccountLimit]=useState<{tripId:string;cents:number}>();
+  const {budget:plannedBudget,reserve,subtotal,priced,upper}=journeyMoney(p.routes);
+  const budget=accountLimit&&accountLimit.tripId===p.tripId&&accountLimit.cents>0?accountLimit.cents/100:plannedBudget;
+  const cost=budget?money(budget):priced&&subtotal>0?moneyRange(subtotal,upper):reserve?money(reserve):'查看费用';
+  const costLabel=budget?'全程预算':priced&&subtotal>0?'参考小计':reserve?'住宿预留':'';
   const trip={city:p.city,days:p.days,routes:p.routes};
   const pins=p.days.flatMap(d=>{
     const daily=p.routes.filter(s=>(s.day||1)===d);
     const anchor=daily.find(s=>s.is_hotel)||daily[0];
     return anchor?[{...anchor,name:'第 '+d+' 天 · '+anchor.name}]:[];
   });
-  const checks=tripChecklist(p.city,p.days,p.routes,season);
+  const tripWeather=p.weather?.forecast?.filter(f=>f.date && p.routes.some(s=>s.trip_date===f.date &&
+    (s.region_city||p.city).replace(/市$/,'')===f.city?.replace(/市$/,'')));
+  const checks=tripChecklist(p.city,p.days,p.routes,{text:tripWeather?.map(f=>f.text).join(' ')});
+
   const checkKey='omni:checks:'+JSON.stringify([p.checkKey,p.city,p.days.length,p.routes[0]?.trip_start]);
   const [done,setDone]=useState<string[]>([]);
   useEffect(()=>{try{const saved=JSON.parse(localStorage.getItem(checkKey)||'[]');setDone(Array.isArray(saved)?saved:[]);}catch{setDone([]);}},[checkKey]);
@@ -138,7 +152,7 @@ export default function JourneyPlanner(p: JourneyPlannerProps) {
     if(p.onEdit)p.onEdit(change);
     else p.onSwap(change.name||'');
   };
-  useEffect(()=>{setChangeIndex(null);},[p.routes,day]);
+  useEffect(()=>{setChangeIndex(null);setAdjustTime(false);setAddingStay(false);setChange(undefined);},[p.routes,day]);
   useEffect(() => {
     try { const stored = localStorage.getItem('omni_planner_view'); if (stored === 'split' || stored === 'theater' || stored === 'roadbook') setView(stored); } catch { /* Browsing without storage is supported. */ }
   }, []);
@@ -181,9 +195,12 @@ export default function JourneyPlanner(p: JourneyPlannerProps) {
     <div className={styles.coverShade} /><div className={styles.coverCopy}><p>THE JOURNEY JOURNAL <span> / {story.english}</span></p><h1>{title}</h1><div>{p.days.length} 天旅程 <i /> {p.routes.length} 处停留 <i /> {story.title}</div></div>
     {overviewLink}<span className={styles.coverCaption}>{cover && !coverFailed ? '行程地点照片' : '四季意境插画'}</span>
   </div>;
-  const timeline = <ol className={styles.timeline}>{stops.map((stop, index) => <li key={`${day}-${index}-${stop.name}`} data-selected={p.selectedIndex === index}>
+  const overnight=day!==p.days.at(-1)&&!stops.some(s=>s.is_hotel)&&!!stops.length;
+  const adjust=(index:number)=>openChange({action:'delay',minutes:30,day,index,name:stops[index].name});
+  const nextIndex=stops.findIndex((s,i)=>!s.is_hotel&&!s.booked&&s.appointment==null&&!stops.slice(i).some(r=>p.visited.has(r.name)));
+  const timeline = <><ol className={styles.timeline}>{stops.map((stop, index) => <li key={`${day}-${index}-${stop.name}`} data-selected={p.selectedIndex === index}>
     <div className={styles.stopRow} data-hotel={!!stop.is_hotel}>
-      <button className={styles.stopButton} onClick={() => p.onSelect(index)} aria-pressed={p.selectedIndex === index}>
+      <button className={styles.stopButton} onClick={() => {p.onSelect(index);if(view==='split'&&height==='half'&&window.matchMedia('(max-width:760px)').matches)setHeight('full');}} aria-pressed={p.selectedIndex === index}>
         <span className={styles.stopNumber}>{stop.is_hotel?<Moon size={15}/>:p.visited.has(stop.name)?<Check size={15}/>:String(index+1).padStart(2,'0')}</span>
         <span className={styles.stopCopy}>
           <span className={styles.stopTime}>{plannerTime(stop.time)}<span>{stop.is_hotel?(stop.booked?'已自行预订':'今夜歇脚'):plannerCategory(stop.category||stop.type||stop.tags?.[0])}</span></span>
@@ -192,7 +209,7 @@ export default function JourneyPlanner(p: JourneyPlannerProps) {
         </span>
         <Photo src={plannerPhoto(stop.photos)} name={stop.name}/>
       </button>
-      <button className={styles.swap} disabled={p.busy} aria-label={swapLabel(stop)+' · '+stop.name} onClick={()=>{p.onSelect(index);setChangeIndex(index);}}><RefreshCw size={13}/>{swapLabel(stop)}</button>
+      <button className={styles.swap} disabled={p.busy} aria-label={(stop.appointment!=null?'已预约':swapLabel(stop))+' · '+stop.name} onClick={()=>{p.onSelect(index);setChangeIndex(index);}}><RefreshCw size={13}/>{stop.appointment!=null?'已预约':swapLabel(stop)}</button>
     </div>
     {stop.stay_note&&<div className={styles.stayNote} data-stay><BedDouble size={15}/><span>{stop.stay_note}
       <a target="_blank" rel="noopener noreferrer" href={'https://www.amap.com/search?query='+encodeURIComponent(area+' '+stop.name+(stop.is_hotel?'':' 附近酒店'))}>{stop.is_hotel?'在高德查看住处':'在高德查找住宿'}</a>
@@ -202,24 +219,32 @@ export default function JourneyPlanner(p: JourneyPlannerProps) {
       <div className={styles.stopActions}>
         {stop.is_hotel?<button disabled={p.busy} onClick={()=>edit({action:'booked',index,day,name:stop.name})}><BedDouble size={14}/>{stop.booked?'取消已订标记':'我已订好'}</button>:
         <button disabled={p.busy} onClick={()=>edit({action:'break',index,day,name:stop.name})}><Clock3 size={14}/>多留一小时</button>}
+        {!stop.is_hotel&&!stop.booked&&stop.appointment==null&&!p.visited.has(stop.name)&&<button disabled={p.busy} onClick={()=>adjust(index)}><Clock3 size={14}/>晚到或跳过</button>}
         <button onClick={()=>p.onVisited(stop.name)}><CheckCheck size={14}/>{p.visited.has(stop.name)?'已去过':'标记去过'}</button>
         <button onClick={()=>setTab('people')}><Users size={14}/>提建议</button>
       </div>
     </div>}
     {!!stop.free_minutes&&<div className={styles.transport}><Clock3 size={12}/>自由活动 {stop.free_minutes} 分钟</div>}
     {index<stops.length-1&&<div className={styles.transport}><span/><Navigation size={12}/>{stop.transport||'请核对路程'}</div>}
-  </li>)}</ol>;
-  const budgetView=<BudgetSheet routes={p.routes} stops={stops} day={day} account={p.onBudget}/>;
+  </li>)}</ol>
+    {overnight&&<div className={styles.overnight}>
+      <span><Moon size={16}/>{p.routes[0]?.self_stay?'今晚住宿自理':'今晚住处待补充'}</span>
+      <p>暂从今日末站估算次日路程。补充住处后可比较今晚和明早两段路。</p>
+      <button disabled={p.busy} onClick={()=>{setAddingStay(true);setChangeIndex(stops.length-1);}}>查找住处 <ArrowLeft size={14} style={{transform:'rotate(180deg)'}}/></button>
+    </div>}
+    <ReturnCard stop={stops.find(s=>s.return_leg)}/></>;
+  const budgetView=<BudgetSheet key={p.tripId} routes={p.routes} days={p.days} day={day} account={p.onBudget} tripId={p.tripId} accountOpen={p.accountOpen} onBudget={setAccountLimit}/>;
   const people = <div className={styles.tabContent}><p className={styles.kicker}>好旅程，一起决定</p><h2>{p.roomCode ? '和同行伙伴商量' : '给旅程多一点想法'}</h2><div className={styles.memberList}>{p.members.map((m, i) => {
     const name = travelerName(m.name, `同行伙伴 ${i + 1}`);
     return <span key={m.id}><i>{Array.from(name)[0]}</i>{name}</span>;
-  })}</div><p>{p.roomCode ? `房间 ${p.roomCode} · ${p.connected ? '已连接，建议会同步给同行伙伴' : '连接未就绪，请稍后发送建议'}` : '目前是个人行程。返回大厅创建同行房间后，就能邀请伙伴一起讨论。'}</p>{p.followControl}<label htmlFor="planner-suggestion-stop">想聊哪个地方？</label><select id="planner-suggestion-stop" value={p.selectedIndex ?? ''} onChange={e => p.onSelect(Number(e.target.value))}><option value="" disabled>选择一个地方</option>{stops.map((s, i) => <option key={i} value={i}>{s.name}</option>)}</select><label htmlFor="planner-suggestion">你的想法</label><textarea id="planner-suggestion" value={comment} maxLength={500} onChange={e => setComment(e.target.value)} placeholder="比如：想在这里多待半小时，或者换一家餐厅。" rows={4} /><button className={styles.primary} onClick={sendComment} disabled={!p.connected || !p.onComment || !selected || !comment.trim()}>发送给同行伙伴</button>{p.suggestions}<div className={styles.discussion}>{p.comments.map(c => <article key={c.id}><small>{travelerName(c.user_name)} · {c.node_name}</small><p>{c.text}</p><span>{c.status === 'adopted' ? '已采纳' : c.status === 'dismissed' ? '暂不采用' : '待讨论'}</span></article>)}</div></div>;
+  })}</div><p>{p.roomCode ? `房间 ${p.roomCode} · ${p.connected ? '已连接，建议会同步给同行伙伴' : '连接未就绪，请稍后发送建议'}` : '目前是个人行程。返回大厅创建同行房间后，就能邀请伙伴一起讨论。'}</p>{p.followControl}{p.decisionBase&&<DecisionCard room={ballot} open={openChange}/>}<label htmlFor="planner-suggestion-stop">想聊哪个地方？</label><select id="planner-suggestion-stop" value={p.selectedIndex ?? ''} onChange={e => p.onSelect(Number(e.target.value))}><option value="" disabled>选择一个地方</option>{stops.map((s, i) => <option key={i} value={i}>{s.name}</option>)}</select><label htmlFor="planner-suggestion">你的想法</label><textarea id="planner-suggestion" value={comment} maxLength={500} onChange={e => setComment(e.target.value)} placeholder="比如：想在这里多待半小时，或者换一家餐厅。" rows={4} /><button className={styles.primary} onClick={sendComment} disabled={!p.connected || !p.onComment || !selected || !comment.trim()}>发送给同行伙伴</button>{p.suggestions}<div className={styles.discussion}>{p.comments.map(c => <article key={c.id}><small>{travelerName(c.user_name)} · {c.node_name}</small><p>{c.text}</p><span>{c.status === 'adopted' ? '已采纳' : c.status === 'dismissed' ? '暂不采用' : '待讨论'}</span></article>)}</div></div>;
   const tips = <div className={styles.tabContent}><p className={styles.kicker}>出发之前，留意这些</p><h2>把旅程照顾周全</h2><div className={styles.checklist}><strong>准备清单 · {checks.filter(c=>done.includes(c)).length}/{checks.length}</strong>{checks.map(c=><label key={c}><input type="checkbox" checked={done.includes(c)} onChange={()=>toggleCheck(c)}/>{c}</label>)}<button onClick={download}><Download size={14}/>下载离线路书与清单</button>
       {p.roomCode&&p.onComment&&<button disabled={!p.connected||!stops.length} onClick={shareChecklist}><Users size={14}/>把清单发给同行伙伴</button>}</div><article className={styles.tip}><Sun size={20} /><div><h3>{area} · {stops[0]?.trip_date||'第 '+day+' 天'}</h3><p>{weather || '暂无当天预报，出发前请再核对天气。'}</p></div></article><article className={styles.tip}><Compass size={20} /><div><h3>出行提醒</h3><p>{p.safety?.safety_advice || '暂未获取可靠的目的地风险信息，请以当地官方通知为准。'}</p>{p.safety?.is_estimated && <small>当前为估算信息，出发前请再次确认。</small>}</div></article>{p.safety?.active_alerts?.map((a, i) => <article key={i} className={styles.tip}><div><h3>{a.title}</h3><p>{a.detail}</p></div></article>)}<button className={styles.secondary} onClick={() => setGlobe(v => v + 1)}><Globe2 size={16} />在地球上看目的地</button></div>;
   const journal = <section className={styles.journal} aria-label="行程手记">
-    <button className={styles.handle} aria-label="调整手账高度" onPointerDown={e=>{pointer.current=e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}} onPointerUp={e=>{const delta=e.clientY-pointer.current;if(Math.abs(delta)>16)setHeight(delta>0?(height==='full'?'half':'low'):(height==='low'?'half':'full'));}} onClick={e=>{if(e.detail===0||Math.abs(e.clientY-pointer.current)<16)setHeight(height==='full'?'low':height==='low'?'half':'full');}}><i/>{height==='low'?(selected?.name||'展开行程'):'第 '+day+' 天 · '+(height==='full'?'收起':'展开')}</button>{coverBlock}<nav className={styles.tabs} aria-label="行程内容">{tabs.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => {setTab(id);setHeight('full');}}>{label}</button>)}</nav>{(tab === 'route' || tab === 'budget') && dayPicker}<div ref={scrollRef} className={styles.journalBody}>{tab === 'route' ? stops.length ? <><div className={styles.dayHeading}><span>{stops[0]?.trip_date?.slice(5)||'第 '+day+' 天'} · {stops.length} 站</span>
-      <button disabled={p.busy} onClick={()=>edit({action:'later',day,index:0})}>晚点出发</button>
+    <button className={styles.handle} aria-label="调整手账高度" onPointerDown={e=>{pointer.current=e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}} onPointerUp={e=>{const delta=e.clientY-pointer.current;if(Math.abs(delta)>16)setHeight(delta>0?(height==='full'?'half':'low'):(height==='low'?'half':'full'));}} onClick={e=>{if(e.detail===0||Math.abs(e.clientY-pointer.current)<16)setHeight(height==='full'?'low':height==='low'?'half':'full');}}><i/>{height==='low'?(selected?.name||'展开行程'):'第 '+day+' 天 · '+(height==='full'?'收起':'展开')}</button>{coverBlock}<nav className={styles.tabs} aria-label="行程内容">{tabs.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => {setTab(id);setHeight('full');}}>{label}{id==='people'&&ballot.state?.decision.action?' · 1':''}</button>)}</nav>{(tab === 'route' || tab === 'budget') && dayPicker}<div ref={scrollRef} className={styles.journalBody}>{tab === 'route' ? stops.length ? <><div className={styles.dayHeading}><span>{stops[0]?.trip_date?.slice(5)||'第 '+day+' 天'} · {stops.length} 站</span>
+      <button disabled={p.busy} onClick={()=>setAdjustTime(true)}><Clock3 size={14}/>调起床时间</button>
       {stay >= 0 && <button className={styles.stayLink} onClick={jumpToStay}><BedDouble size={14}/>{stops[stay].is_hotel ? '今晚住哪儿' : '住宿待确认'}</button>}
+      {nextIndex>=0&&<button disabled={p.busy} onClick={()=>adjust(nextIndex)}>临时调整</button>}
       <button onClick={p.onReset}>改心愿</button></div><DayStart first={stops[0]}/>{timeline}</> : <div className={styles.tabContent}><h2>这一天，留给新的发现</h2><p>这一天还缺少合适的地点，{day !== p.days.at(-1) ? '当晚住宿也需要确认，' : ''}请调整想法后重新规划。</p><button className={styles.primary} onClick={p.onReset}>继续规划</button></div> : tab === 'budget' ? budgetView : tab === 'people' ? people : tips}</div><footer className={styles.journalFooter}><button onClick={()=>setTab('budget')}><span>{costLabel}</span><strong>{cost}</strong></button><button onClick={() => setTab('tips')}><Sun size={15} />{weather || '查看出行提醒'}</button></footer></section>;
   return <main className={styles.planner} data-view={view} data-season={season} data-testid="journey-planner">
     <div className={styles.mapCanvas}><JourneyMap destinationCity={p.city} phase="decision" selectedPoiIndex={whole?null:p.selectedIndex} onPoiSelect={whole?i=>{if(i!=null)jump(pins[i]?.day||1);}:p.onSelect} luoyangRoute={whole?pins:stops} allRoute={p.routes} activeDay={day} actualPath={whole?[]:stops[0]?.day_path||(p.days.length===1?p.actualPath:[])} safetyInfo={p.safety} weatherInfo={p.weather} trafficInfo={p.traffic} editorial={{ view, season, globeRequest: globe, sheet: height }} /></div>
@@ -230,7 +255,8 @@ export default function JourneyPlanner(p: JourneyPlannerProps) {
       {whole?<button className={styles.backDay} onClick={()=>setWhole(false)}>返回第 {day} 天</button>:dayPicker}
       {!whole && arrival && <div className={styles.mapDeparture}><Navigation size={13}/><span>{arrival.depart} 从{arrival.origin}出发 · {legSummary(arrival)}</span></div>}</div>{!whole&&<JourneyRouteDock day={day} stops={stops} selectedIndex={p.selectedIndex} onSelect={p.onSelect} onSwap={setChangeIndex} busy={p.busy}/>}</>}
     <footer className={styles.bottomBar}><div className={styles.seasons} role="group" aria-label="四季主题">{([['spring', '春', Flower2], ['summer', '夏', Sun], ['autumn', '秋', Leaf], ['winter', '冬', Snowflake]] as const).map(([id, name, Icon]) => <button key={id} aria-pressed={season === id} aria-label={`${name}季主题`} onClick={() => enterSeason(id)}><Icon size={15} />{name}</button>)}</div><p>{p.preview ? '预览示例' : '你的旅行手记 · 每一种出发都值得期待'}</p><span>{story.english} / {story.edition}</span></footer>
-    {changeIndex!==null&&stops[changeIndex]&&<SwapPanel day={day} index={changeIndex} stop={stops[changeIndex]} apply={edit} close={()=>setChangeIndex(null)}/>}
+    {change&&<ChangeSheet p={p} room={ballot} change={change.edit} version={change.version} close={()=>setChange(undefined)} discuss={()=>{setTab('people');setHeight('full');}}/>}
+    {(adjustTime||changeIndex!==null)&&stops[changeIndex??0]&&<SwapPanel adding={addingStay} timing={adjustTime} day={day} index={changeIndex??0} stop={stops[changeIndex??0]} routes={p.routes} days={p.days.length} city={p.city} draft={p.draft} intent={p.intent} apply={edit} close={()=>{setChangeIndex(null);setAdjustTime(false);setAddingStay(false);}}/>}
     {overview&&<JourneyOverview {...trip} close={()=>setOverview(false)} jump={jump} map={()=>{setOverview(false);changeView('theater');setWhole(true);}} download={download}/>}
     {(p.busy||p.editMessage)&&<div className={styles.notice} role="status">{p.busy?'正在核对地点和前后路程…':p.editMessage}
       {!p.busy&&p.canUndo&&<button onClick={()=>edit({action:'restore',day,index:p.selectedIndex||0})}><Undo2 size={14}/>撤销</button>}

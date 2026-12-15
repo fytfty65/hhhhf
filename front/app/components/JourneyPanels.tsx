@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronRight, Download, Map, Moon, RefreshCw, Wallet, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronRight, Download, Map, Moon, RefreshCw, X } from 'lucide-react';
 import type { JourneyStop } from './JourneyPlanner';
-import type { JourneyEdit } from '../lib/planningStudio';
+import { apiRequest } from '../lib/apiClient';
+import { plannerTime } from '../lib/journeyPlanner';
+import { buildStudioIntent, studioPreferences, type StudioDraft, type JourneyEdit } from '../lib/planningStudio';
 import { useFocusTrap } from '../lib/useFocusTrap';
-import { journeyMoney, money, offlineText, reviewDay, shownPrice, swapLabel } from '../lib/journeyTools';
+import { offlineText, reviewDay, swapLabel } from '../lib/journeyTools';
 import styles from './JourneyPanels.module.css';
 
 type Trip = {city:string;days:number[];routes:JourneyStop[]};
@@ -28,19 +30,109 @@ export function JournalDialog({title,close,children}:{title:string;close:()=>voi
   </div>;
 }
 
-export function SwapPanel({day,index,stop,close,apply}:{day:number;index:number;stop:JourneyStop;close:()=>void;apply:(edit:JourneyEdit)=>void}){
+type Trial = {
+  name:string; address:string; hours:string; area?:string; repeat?:boolean; revision?:string; choice?:JourneyEdit['choice'];
+  duration:number|null; legs:{label:string;source:string;minutes?:number}[]; problem?:string;
+  timeline?:{day:number; name:string; time:string; transport?:string; arrival_buffer?:number;
+    schedule_note?:string; arrival_leg?:JourneyStop['arrival_leg']}[];
+};
+type TrialResult = {current:number|null; choices:Trial[]; problem?:string};
+type SwapProps = {
+  day:number;index:number;stop:JourneyStop;close:()=>void;apply:(edit:JourneyEdit)=>void;
+  city:string;routes:JourneyStop[];days:number;draft?:StudioDraft|null;intent?:string;timing:boolean;adding?:boolean;
+};
+
+export function SwapPanel({day,index,stop,close,apply,city,routes,days,draft,intent,timing,adding}:SwapProps){
   const [name,setName]=useState('');
-  const label=swapLabel(stop);
-  const change=(action:JourneyEdit['action'])=>{apply({action,index,day,name:stop.name,search:name.trim()||undefined});close();};
+  const prep=draft?.options?.prepMinutes??30;
+  const start=(stop.arrival_leg?.depart||plannerTime(stop.time)).match(/^(\d{1,2}):(\d\d)/);
+  const initial=Math.max(0,(start?Number(start[1])*60+Number(start[2]):600)-prep);
+  const [wake,setWake]=useState(String(Math.floor(initial/60)).padStart(2,'0')+':'+String(initial%60).padStart(2,'0'));
+  const [results,setResults]=useState<TrialResult>();
+  const [pending,setPending]=useState(false);
+  const request=useRef<AbortController|null>(null);
+  const [selected,setSelected]=useState(0);
+  useEffect(()=>()=>request.current?.abort(),[]);
+  const lodging=adding||stop.is_hotel;
+  const tonight=adding?stop:routes.filter(n=>n.day===day&&!n.is_hotel).at(-1);
+  const morning=routes.find(n=>n.day===day+1&&!n.is_hotel);
+  const label=timing?'调起床时间':adding?'补充住宿':swapLabel(stop);
+  const blocked=!adding&&!timing&&(stop.booked||stop.appointment!=null);
+  const change:JourneyEdit={action:timing?'wake':adding?'stay':'swap',day,index,name:stop.name,
+    search:name.trim()||undefined,wake:timing?wake:undefined};
+  const current=results?.choices[selected];
+  async function preview(){
+    const control=new AbortController();
+    request.current?.abort();request.current=control;
+    setPending(true);setResults(undefined);setSelected(0);
+    const prefs=studioPreferences(draft);
+    try{
+      const result=await apiRequest<TrialResult>('/api/v1/planning/journey-preview',{
+        method:'POST',timeoutMs:22000,retries:0,signal:control.signal,
+        body:{kind:'change',city,preferences:{...prefs,trip_days:days,
+          intent:draft?buildStudioIntent(draft,intent||''):intent||'',
+          current_existing_route:routes,journey_options:{...draft?.options,travelers:draft?.travelers,edit:change}}}
+      });
+      if(!Array.isArray(result?.choices))throw new Error();
+      if(!control.signal.aborted)setResults(result);
+    }catch{
+      if(!control.signal.aborted)setResults({current:null,choices:[],problem:'这次没能核实路程，原行程已保留。请稍后重试。'});
+    }finally{if(!control.signal.aborted)setPending(false);}
+  }
+  const diff=!timing&&results?.current!=null&&current?.duration!=null?results.current-current.duration:null;
+  const heading=timing?'第 '+day+' 天的早晨':adding?'第 '+day+' 晚住在哪里':stop.name;
   return <JournalDialog title={label} close={close}>
-    <div className={styles.target}><small>第 {day} 天 · 第 {index+1} 站</small><h3>{stop.name}</h3>
-      <p>{stop.booked?'这家住处已标记为订好。请先取消标记，实际订单不会受影响。':'只替换这一站，重新核对前后路程。找不到合适的地点时会保留原安排。'}</p></div>
-    {!stop.booked&&<form onSubmit={e=>{e.preventDefault();change('swap');}}>
-      <label>有想去的{label.slice(1)}吗？<input maxLength={80} value={name} onChange={e=>setName(e.target.value)} placeholder="可填写名称，留空就在附近找"/></label>
-      <button className={styles.action} type="submit"><RefreshCw size={15}/>{name.trim()?'按名称查找并替换':'在附近换一'+(stop.is_hotel||label==='换餐厅'?'家':'处')}</button>
-      {(index>0||day>1)&&!name.trim()&&<button className={styles.link} type="button" onClick={()=>change('shorter')}>换到离上一站更近的地方 <ArrowRight size={14}/></button>}
-    </form>}
-    {stop.is_hotel&&<button className={styles.link} onClick={()=>change('booked')}><Check size={15}/>{stop.booked?'取消已订标记':'我已自行订好这家'}</button>}
+    <div className={styles.trialBody}>
+    {(!current||timing)?<><div className={styles.target}><small>{timing?city+' · 今日安排':'第 '+day+' 天 · 第 '+(index+1)+' 站'}</small><h3>{heading}</h3>
+      <p>{timing?'起床后预留 '+prep+' 分钟准备。试排会保留其他日期和已订安排。':
+        adding?'从今日末站到住处，再到明早第一站。可以输入酒店全名，或留空比较附近住处。':stop.booked?'已标记为订好。请先取消标记，实际订单不会受影响。':stop.appointment!=null?'这站有固定预约，请保留原地点。':'确认后，才会更新这趟行程。'}</p></div>
+    {!blocked&&<form className={styles.find} onSubmit={e=>{e.preventDefault();void preview();}}>
+      {timing?<label>几点起床<input required disabled={pending} type="time" value={wake} onChange={e=>{setWake(e.target.value);setResults(undefined);}}/></label>:
+        <label>{lodging?'酒店或民宿名称':'想去的'+label.slice(1)}<input disabled={pending} maxLength={80} value={name} onChange={e=>{setName(e.target.value);setResults(undefined);}} placeholder="填名称，或留空在附近找"/></label>}
+      <button className={styles.action} type="submit" disabled={pending}><RefreshCw size={15}/>{pending?'正在核对':timing?'试排当天':'比较地点'}</button>
+    </form>}</>:<div className={styles.original}>
+      <span><small>第 {day} 天 · {adding?'今日末站':'原安排'}</small><strong>{stop.name}</strong></span>
+      <button type="button" onClick={()=>setResults(undefined)}>重新查找</button>
+    </div>}
+    <div aria-live="polite">
+      {results&&!current&&<p role="alert">{results.problem||'没有找到可核实的地点，请换个名称试试。'}</p>}
+      {results&&!current&&lodging&&!timing&&tonight&&<div className={styles.decision}>
+        <h3>先选落脚区域</h3>
+        <p>住在今晚末站附近，结束游览就能休息。{morning?'住在明早首站附近，可以把路程留在今天。':''}请核对实际交通和入住时间。</p>
+        <div className={styles.links}>{[tonight,morning].map((s,i)=>s&&<a key={i} target="_blank" rel="noopener noreferrer"
+          href={'https://www.amap.com/search?query='+encodeURIComponent((s.region_city||city)+' '+s.name+' 附近酒店')}>
+          在高德查找{s.name}附近的住处</a>)}</div>
+      </div>}
+      {results&&current&&!timing&&<div className={styles.choices}>
+        <p>{lodging?'今晚入住 ＋ 明早出发':'前后路程合计'}{!adding&&(' · 原安排'+(results.current==null?'待核实':'约 '+results.current+' 分钟'))}</p>
+        {results.choices.map((c,i)=><button key={i} type="button" aria-pressed={selected===i} onClick={()=>setSelected(i)}>
+          <span>{c.area&&<small>{c.area}</small>}<b>{selected===i&&<Check size={14}/>}{c.name}</b>
+          <small>{c.legs.map((leg,j)=>(lodging?(j?'明早 ':'今晚 '):'')+leg.label+(leg.minutes?' '+leg.minutes+' 分钟':'')).join(' ＋ ')||'没有可比较的路段'}</small></span>
+          <strong>{c.problem?'有冲突':c.duration==null?'待核实':(c.legs.every(l=>l.source==='route')?'约 ':'估算 ')+c.duration+' 分钟'}</strong>
+        </button>)}
+        <p>{[current.address,lodging?'房价与空房请自行确认':current.hours&&!/供应商|暂无|未知/.test(current.hours)?current.hours:'营业时间待核实'].filter(Boolean).join(' · ')}</p>
+        {lodging&&<a className={styles.link} href={'https://www.amap.com/search?query='+encodeURIComponent((current.address||city)+' '+current.name)} target="_blank" rel="noopener noreferrer">在高德核对位置</a>}
+      </div>}
+      {current?.problem&&<p className={styles.conflict} role="alert">{current.problem}</p>}
+      {current?.timeline&&<div className={styles.trial}>
+        <h3>{diff==null?'调整后的时间':diff===0?'路程用时不变':diff>0?'路上少花 '+diff+' 分钟':'路上多花 '+(-diff)+' 分钟'}</h3>
+        {current.timeline[0]?.arrival_leg&&<p>{current.timeline[0].arrival_leg.depart||'待确认'} 从{current.timeline[0].arrival_leg.origin}出发</p>}
+        {current.timeline.map((n,i)=><div key={i} data-active={n.day===day&&i===index}>
+          <time>{plannerTime(n.time).split('–')[0]}</time><span>{n.day!==day?'次日 · ':''}{n.name}
+            {n.arrival_leg&&n.day!==day&&<small>从{n.arrival_leg.origin}出发 · {n.arrival_leg.minutes?'约 '+n.arrival_leg.minutes+' 分钟':'用时待核实'}</small>}
+            {n.arrival_buffer!=null&&<small>扣除签到时间后还剩 {n.arrival_buffer} 分钟</small>}
+            {n.transport&&<small>{n.transport}</small>}</span></div>)}
+        {current.timeline.filter(n=>n.schedule_note).map((n,i)=><p key={i}>{n.schedule_note}</p>)}
+      </div>}
+    </div>
+    </div>
+    {current?.revision&&<div className={styles.accept}>
+      <button type="button" className={styles.link} onClick={close}>保留原安排</button>
+      <button className={styles.action} type="button" onClick={()=>{apply({...change,choice:current.choice,revision:current.revision});close();}}>
+        {timing?'确认调整':adding?'添加住处':'确认替换'}<ArrowRight size={15}/>
+      </button>
+    </div>}
+    {stop.is_hotel&&!timing&&<button className={styles.link} onClick={()=>{apply({action:'booked',day,index,name:stop.name});close();}}><Check size={15}/>{stop.booked?'取消已订标记':'我已自行订好这家'}</button>}
   </JournalDialog>;
 }
 
@@ -51,12 +143,16 @@ export function JourneyOverview({city,days,routes,close,jump,map,download}:Trip&
     return {day,stops,stay:stops.find(n=>n.is_hotel),notes:reviewDay(stops,day!==days.at(-1)&&!routes[0]?.self_stay)};
   });
   const pending=rows.filter(r=>r.notes.length);
-  const nights=rows.filter(r=>r.stay).length;
+  const overnight=rows.slice(0,-1);
+  const booked=overnight.filter(r=>r.stay?.booked).length;
+  const suggested=overnight.filter(r=>r.stay&&!r.stay.booked).length;
+  const unfilled=overnight.length-booked-suggested;
   return <JournalDialog title="全程总览" close={close}>
     <div className={styles.target}>
       <small>{days.length} 天 · {Math.max(0,days.length-1)} 晚 {routes[0]?.trip_travelers?' · '+routes[0].trip_travelers+' 人':''}</small>
       <h3>{city} · 旅行手记</h3>
-      <p>{routes[0]?.self_stay?'住宿自行安排':nights+' 晚有住宿建议或已选住处'} · {routes.filter(n=>!n.is_hotel).length} 处停留</p>
+      <p>{routes.filter(n=>!n.is_hotel).length} 处停留</p>
+      {overnight.length>0&&<div className={styles.nightTotals}><span>已订 <b>{booked}</b></span><span>建议 <b>{suggested}</b></span><span>{routes[0]?.self_stay?'自理':'待补'} <b>{unfilled}</b></span></div>}
       <div className={styles.links}><button onClick={map}><Map size={14}/>全程地图</button><button onClick={download}><Download size={14}/>下载离线路书</button></div>
     </div>
     <nav><button onClick={()=>setOnly(false)} aria-pressed={!only}>全部日期</button><button aria-pressed={only} onClick={()=>setOnly(true)}>需留意 · {pending.length} 天</button></nav>
@@ -64,32 +160,12 @@ export function JourneyOverview({city,days,routes,close,jump,map,download}:Trip&
     {(only?pending:rows).map(({day,stops,stay,notes})=><button key={day} className={styles.day} onClick={()=>jump(day)}>
       <b>{String(day).padStart(2,'0')}</b><span><strong>{stops[0]?.trip_date?.slice(5)} {stops[0]?.region_city||stops[0]?.name||'尚待安排'}</strong>
         <small>{stops.filter(s=>!s.is_hotel).map(n=>n.name).join(' → ')}</small>
-        {stay&&<small><Moon size={12}/> {stay.name} · {stay.booked?'已自行预订':'建议住处'}</small>}
+        {stops[0]?.arrival_leg&&<small>{stops[0].arrival_leg.depart||'时间待核实'} 从{stops[0].arrival_leg.origin}出发 · {stops[0].arrival_leg.label} {stops[0].arrival_leg.minutes?'约 '+stops[0].arrival_leg.minutes+' 分钟':''}</small>}
+        {day!==days.at(-1)&&<small><Moon size={12}/> {stay?stay.name+(stay.booked?' · 已订':' · 建议住处'):routes[0]?.self_stay?'住宿自理':'待补住处'}</small>}
+        {stops.at(-1)?.return_leg&&<small>返程 · {stops.at(-1)?.return_leg?.station} {stops.at(-1)?.return_leg?.time}</small>}
         {notes.length>0&&<em>{notes.join(' · ')}</em>}</span><ChevronRight size={15}/>
     </button>)}
   </JournalDialog>;
-}
-
-export function BudgetSheet({routes,stops,day,account}:Pick<Trip,'routes'>&{stops:JourneyStop[];day:number;account:()=>void}){
-  const {budget,subtotal,priced,pending,reserve}=journeyMoney(routes);
-  const [cap,setCap]=useState('');
-  const limit=Number(cap)||budget;
-  const available=limit-subtotal-reserve;
-  return <div className={styles.budget}>
-    <div className={styles.target}>
-      <small>全程 · {routes[0]?.trip_travelers||''}{routes[0]?.trip_travelers?' 人同行':''}</small>
-      <h3>{limit?'旅行预算 '+money(limit):'旅行预算手账'}</h3>
-      <label>试算全程预算（元）<input value={cap} type="number" min={0} placeholder={budget?String(budget):'输入预算上限'} onChange={e=>setCap(e.target.value)}/></label>
-      {limit>0&&<progress aria-label="预算使用参考" max={limit} value={Math.min(limit,subtotal+reserve)}/>}
-      <div className={styles.line}>有参考价的 {priced} 项 <strong>{priced?money(subtotal):'待补充'}</strong></div>
-      <div className={styles.line}>住宿预留 <strong>{reserve?money(reserve):'未设置'}</strong></div>
-      {limit>0&&<div className={styles.line}>{available>=0?'扣除上面两项后':'已超过预算'} <strong>{money(Math.abs(available))}</strong></div>}
-      <p>还有 {pending} 处停留缺少金额。交通及其他未列费用另计，住宿按你的预留计算。试算不会修改原预算。</p>
-    </div>
-    <h3>第 {day} 天 · 费用明细</h3>
-    {stops.map((s,i)=><div className={styles.line} key={i}><span>{s.name}</span><strong>{shownPrice(s)||'—'}</strong></div>)}
-    <button className={styles.action} onClick={account}><Wallet size={15}/>打开账本，记录实际花费</button>
-  </div>;
 }
 
 export function downloadTrip(trip:Trip,checks:string[],done:string[]){

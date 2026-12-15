@@ -26,9 +26,21 @@ test('replacement prompts identify restaurants, visits and lodging',()=>{
 test('offline copy preserves times, lodging gaps, reminders and checkmarks',()=>{
   const stops=[stop('都江堰景区',{time:'Day 1 | 10:00 - 12:00 游览'}),
     stop('山间公园',{day:2,arrival_leg:{origin:'都江堰景区',from_hotel:false,depart:'10:00',arrive:'15:00',minutes:300,source:'connection',label:'接驳待确认'}})];
-  const checks=tripChecklist('成都',[1,2],stops,'winter');
+  stops[0].trip_start='2026-12-15';
+  const checks=tripChecklist('成都',[1,2],stops);
   assert.deepEqual(reviewDay([stops[0]],true),['补充住处']);
   assert.deepEqual(reviewDay(stops.slice(1),false),['确认接驳','长途在路上']);
   const text=offlineText('成都',[1,2],stops,checks,[checks[0]]);
   for(const item of ['10:00–12:00','住处待确认','10:00 从都江堰景区出发','预计抵达 15:00','[完成]','保暖'])assert.ok(text.includes(item),item);
+});
+
+test('prices preserve ranges and only multiply an explicit per-person unit',()=>{
+  const stops=[stop('门票',{trip_travelers:2,cost:'80 元/人'}),stop('午饭',{cost:'50–80元/人'}),stop('停车',{cost:'10-20元'})];
+  assert.deepEqual(journeyMoney(stops),{subtotal:270,upper:340,budget:0,reserve:0,priced:3,pending:0});
+  assert.equal(journeyMoney([stop('门票',{cost:'80元/人'})]).pending,1);
+  assert.equal(journeyMoney([stop('门票',{trip_travelers:2,cost:'80元'})]).pending,1);
+});
+test('packing suggestions follow departure date and forecast',()=>{
+  assert.ok(tripChecklist('成都',[1],[stop('庭院',{trip_start:'2027-06-10'})]).some(x=>x.includes('防晒')));
+  assert.ok(tripChecklist('成都',[1],[stop('庭院')]).includes('按预报准备衣物'));
 });

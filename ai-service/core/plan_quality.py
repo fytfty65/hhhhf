@@ -147,9 +147,9 @@ def opening_intervals(value: Any, weekday: Optional[int] = None) -> List[Tuple[i
         parts = [text[:ranges[0].start()]]
         labels = "一二三四五六日"
         for i, m in enumerate(ranges):
-            start = labels.index(m[1])
-            end = labels.index(m[2] or m[1])
-            if (weekday - start) % 7 <= (end - start) % 7:
+            first_day = labels.index(m[1])
+            last_day = labels.index(m[2] or m[1])
+            if (weekday - first_day) % 7 <= (last_day - first_day) % 7:
                 fragment = text[m.end():ranges[i+1].start() if i+1 < len(ranges) else None]
                 if re.search(r"闭馆|休馆|不开放|闭园|休息|歇业", fragment) and not re.search(clock, fragment):
                     return [(0, 0)]

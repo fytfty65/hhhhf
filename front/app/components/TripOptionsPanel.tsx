@@ -20,6 +20,12 @@ export default function TripOptionsPanel({days,options,save}:{days:number;option
       <label>最后一天结束游玩<input type="time" value={value.returnBy||''} onChange={e=>set({returnBy:e.target.value})}/></label>
     </div>
     <p>不填也可以。写“晚点起床”会从 10:00 起安排，写“十点起床”会另外留 30 分钟准备。</p>
+    <label>返程车站或机场<input maxLength={80} required={!!value.returnTime} placeholder="选填，请写全名，例如成都东站" value={value.returnStation||''} onChange={e=>set({returnStation:e.target.value})}/></label>
+    <div className={styles.optionPair}>
+      <label>车次或航班出发时间<input type="time" required={!!value.returnStation?.trim()} value={value.returnTime||''} onChange={e=>set({returnTime:e.target.value})}/></label>
+      <label>提前到站（分钟）<input type="number" min={0} max={240} value={value.returnBuffer??40} onChange={e=>set({returnBuffer:e.target.value===''?undefined:Number(e.target.value)})}/></label>
+    </div>
+    <p>按你填写的班次倒推离开末站的时间。请根据车票或航班自行设置提前量。</p>
     <label>跨城怎么走<select value={value.intercity||''} onChange={e=>set({intercity:e.target.value})}><option value="">根据路程安排</option>{['高铁 / 火车','长途客车','飞机','自驾'].map(k=><option key={k}>{k}</option>)}</select></label>
     {days>1&&<>
       <h3><BedDouble size={16}/> 住在哪里 <small>{days-1} 晚</small></h3>

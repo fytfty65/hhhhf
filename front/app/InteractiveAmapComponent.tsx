@@ -369,7 +369,7 @@ export default function InteractiveAmapComponent({
     map.once('styledata', markStyleReady);
     map.on('load', markStyleReady);
     queueMicrotask(() => {
-      try { if (map.isStyleLoaded()) markStyleReady(); } catch {}
+      try { if (map.getStyle() && map.isStyleLoaded()) markStyleReady(); } catch {}
     });
     // A malformed WebGL context or a blocked style request can prevent the
     // `load` event altogether. Surface a recoverable state instead of leaving
@@ -809,13 +809,20 @@ export default function InteractiveAmapComponent({
         placed.push({x:x + offset, y});
         el.style.setProperty('--badge-x', offset + 'px');
         el.style.setProperty('--stem-angle', Math.atan2(-offset, 24) + 'rad');
-        el.dataset.labelSide = x + offset > width - 235 ? 'left' : 'right';
+        const center = x + offset;
+        el.dataset.labelSide = center > width/2 ? 'left' : 'right';
+        const available = Math.max(center, width-center)-44;
+        el.style.setProperty('--label-width', Math.max(90, Math.min(240,available))+'px');
+        const halfWidth = Math.min(118, width/2-12);
+        const clamped = Math.max(halfWidth+12, Math.min(width-halfWidth-12, center));
+        el.style.setProperty('--label-shift', (clamped-center)+'px');
         el.dataset.crowded = String(badges.some(other => other.el !== el && Math.abs(other.x-x) < 85 && Math.abs(other.y-y) < 42));
       }
     };
     separateBadges();
     map.on('moveend', separateBadges);
-    return () => { map.off('moveend', separateBadges); };
+    map.on('resize', separateBadges);
+    return () => { map.off('moveend', separateBadges); map.off('resize', separateBadges); };
   }, [useJournalPins, mapLoaded, markersDataStr, onPoiSelect]);
 
   // 选中/悬停态同步：只写 data 属性与 z-index，绝不重建 Marker。

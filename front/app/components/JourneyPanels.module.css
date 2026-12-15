@@ -13,7 +13,8 @@
 .sheet .action,.budget .action,.sheet .link{display:flex;align-items:center;justify-content:center;gap:9px;font-size:14px;width:100%;border-radius:24px;padding:13px;background:var(--accent);color:white;margin-top:16px}
 .sheet .link{color:var(--accent);background:transparent;margin-top:6px}
 .sheet nav,.links{display:flex;gap:10px;margin:14px 0 0;flex-wrap:wrap}
-.links button,.sheet nav button{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--accent);padding:8px 12px;border-radius:20px;background:var(--paper)}
+.links button,.links a,.sheet nav button{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--accent);padding:8px 12px;border-radius:20px;background:var(--paper)}
+.links a{max-width:100%;overflow-wrap:anywhere}
 .sheet nav button[aria-pressed=true]{background:var(--accent);color:white}
 .sheet .day{display:grid;grid-template-columns:34px minmax(0,1fr) 16px;align-items:center;gap:7px;width:100%;text-align:left;padding:15px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .day b{font:500 20px Georgia,serif;color:var(--accent);align-self:start}
@@ -30,3 +31,74 @@
 .line{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 0;font-size:13px;border-bottom:1px solid var(--line)}
 .line strong{font-weight:500;color:var(--accent);font-variant-numeric:tabular-nums;flex:none}
 @media(max-width:480px){.veil{padding:0;align-items:end}.sheet{border-radius:22px 22px 0 0;padding:0 18px calc(16px + env(safe-area-inset-bottom));max-height:88dvh}.target{padding:14px}.links button{font-size:12px;padding:8px}.budget{padding:14px}}
+.sheet .find{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:end;gap:9px;margin:10px 0}
+.sheet .find label{margin:0}
+.sheet .find input{height:44px;min-width:0}
+.sheet .find .action{height:44px;margin:0;border-radius:12px}
+.sheet .find :disabled{opacity:.65}
+.choices{display:grid;gap:8px}
+.choices button{display:flex;align-items:center;gap:12px;justify-content:space-between;color:var(--ink);border:1px solid var(--line);border-radius:15px;text-align:left;padding:12px 14px;overflow-wrap:anywhere}
+.choices button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+.choices b{font-weight:600;font-size:14px;display:flex;gap:5px;align-items:center}
+.choices b svg{flex-shrink:0;color:var(--accent)}
+.choices strong{white-space:nowrap;font-size:13px;color:var(--accent);font-weight:500}
+.choices small,.trial small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+.sheet .conflict{color:#994321;padding:12px 14px;border-radius:14px;background:#fff1df;line-height:1.65;font-size:14px}
+.trial{margin-top:15px;padding-top:8px;border-top:1px solid var(--line)}
+.trial>div[data-active]{display:grid;grid-template-columns:55px minmax(0,1fr);gap:6px;font-size:14px;padding:7px 0;overflow-wrap:anywhere}
+.trial time{color:var(--accent);font-variant-numeric:tabular-nums}
+.trial [data-active=true]{color:var(--accent);font-weight:600}
+.trial small{font-weight:400}
+.sheet .accept{background:var(--paper);padding:10px 0;display:grid;grid-template-columns:1fr 1.3fr;gap:6px;position:sticky;bottom:-1px;border-top:1px solid var(--line);margin-top:10px}
+.accept button.action,.accept button.link{margin:0;padding-inline:7px}
+@media(max-width:440px){
+ .sheet .find{grid-template-columns:minmax(0,1fr)}
+ .choices button{padding:10px;gap:6px}
+ .veil{padding:9px}
+ .veil .sheet{padding-inline:16px;max-height:92dvh}
+ .sheet .find input{font-size:16px}
+}
+.veil .sheet:has(.trialBody){display:flex;flex-direction:column;overflow:hidden;max-height:min(850px,92dvh);border-radius:22px;padding-bottom:14px}
+.sheet:has(.trialBody)>header,.sheet:has(.trialBody)>.link,.sheet .accept{flex-shrink:0;position:static}
+.sheet .trialBody{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;margin-inline:-5px;padding-inline:5px}
+.sheet .accept{padding-bottom:0}
+.sheet .trialBody .target{background:linear-gradient(90deg,var(--paper) 5%,color-mix(in srgb,var(--paper) 85%,transparent) 56%,transparent),url('/studio/watercolor-v1/summer.webp') right center/cover}
+:global([data-season=spring]) .sheet .trialBody .target{background-image:linear-gradient(90deg,var(--paper),color-mix(in srgb,var(--paper) 80%,transparent) 65%,transparent),url('/studio/watercolor-v1/spring.webp')}
+:global([data-season=autumn]) .sheet .trialBody .target{background-image:linear-gradient(90deg,var(--paper),color-mix(in srgb,var(--paper) 80%,transparent) 65%,transparent),url('/studio/watercolor-v1/autumn.webp')}
+:global([data-season=winter]) .sheet .trialBody .target{background-image:linear-gradient(90deg,var(--paper),color-mix(in srgb,var(--paper) 80%,transparent) 65%,transparent),url('/studio/watercolor-v1/winter.webp')}
+.trialBody .target p{max-width:75%;color:var(--ink)}
+@media(max-width:480px){.veil:has(.trialBody){align-items:center;padding:10px}.veil .sheet:has(.trialBody){padding-inline:16px}.sheet .trialBody .target{padding:12px}.sheet .trialBody h3{font-size:19px}}
+.original{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;border-radius:15px;background:var(--accent-soft)}
+.original small,.original strong{display:block;overflow-wrap:anywhere}
+.original small{font-size:12px;color:var(--muted)}
+.original strong{font:500 18px/1.7 'Noto Serif SC',serif}
+.original button{color:var(--accent);font-size:13px;white-space:nowrap;padding:8px}
+.nightTotals,.poll,.costItem,.decision small,.receipt,.receipts{font-variant-numeric:tabular-nums}
+.nightTotals{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);margin:14px 0;padding:10px 0;font-size:12px;color:var(--muted)}
+.nightTotals span{display:flex;align-items:baseline;justify-content:center;gap:7px}
+.nightTotals span+span{border-left:1px solid var(--line)}
+.nightTotals b{font:500 20px Georgia,serif;color:var(--accent)}
+.decision{padding:15px 17px;border-radius:18px;border:1px solid var(--line);background:linear-gradient(120deg,var(--accent-soft),var(--paper));margin:16px 0;line-height:1.65;overflow-wrap:anywhere}
+.decision small{color:var(--accent);display:flex;gap:6px;align-items:center;font-size:12px}
+.decision h3{font:500 18px/1.6 'Noto Serif SC',serif;color:var(--ink);margin:6px 0}
+.decision p{font-size:12px;color:var(--muted)}
+.decision button:disabled,.sheet button:disabled,.budget button:disabled{cursor:default;opacity:.65}
+.poll{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.trialBody .poll{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.trialBody .target p{text-wrap:pretty}
+.poll button{color:var(--ink);font-size:12px;flex:auto;border:1px solid var(--line);border-radius:12px;padding:9px 8px;background:var(--paper)}
+.poll button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:white}
+.budget .target{padding:16px 18px;margin-bottom:16px}
+.budget summary,.budget p button,.receipts button{cursor:pointer;font-size:13px;color:var(--accent);margin-top:10px}
+.budget progress{margin-block:7px}
+.costItem{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:13px 0;text-align:left;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.costItem strong{font-size:12px;font-weight:500;white-space:nowrap}
+.costItem i{display:grid;place-items:center;width:18px;height:18px;border:1px solid var(--line);border-radius:6px;background:var(--paper)}
+.costItem[aria-pressed=true] i{background:var(--accent);color:white}
+.costItem[aria-pressed=true]{color:var(--accent)}
+.receipt{border-radius:14px;margin:12px 0;padding:9px 14px 14px;background:var(--accent-soft)}
+.receipts{padding-block:5px 12px}
+.receipts span{overflow-wrap:anywhere;min-width:0}
+.receipts button{display:flex;gap:5px;align-items:center;white-space:nowrap}
+.budget p[role=alert],.decision p[role=alert]{color:#a3452f}
+@media(max-width:480px){.budget .target{padding:12px}.costItem{font-size:13px}.nightTotals span{gap:4px}.poll button{min-height:38px}.sheet .choices button{grid-template-columns:minmax(0,1fr) auto}.sheet .choices small{white-space:normal;line-height:1.6}}

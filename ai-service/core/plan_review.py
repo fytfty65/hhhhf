@@ -316,7 +316,7 @@ def top_up_missing_meals(
     additions: List[Dict[str, Any]] = []
     current: List[Dict[str, Any]] = list(nodes)
 
-    def _playable_coords(day: int, source: Sequence[Mapping[str, Any]]) -> List[List[float]]:
+    def _playable_coords(day: int, source: Sequence[Mapping[str, Any]]) -> List[Tuple[float, float]]:
         coords = []
         for node in source:
             if node_day(node, 1) != day:

@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { apiJson } from '../lib/apiClient';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiJson, newRequestId } from '../lib/apiClient';
 import { formatCents, majorToCents, MAX_MONEY_CENTS } from '../lib/money';
 
 interface Summary {
@@ -63,13 +63,17 @@ export default function BudgetPanel({ userId, tripId }: { userId: string; tripId
     finally { setBusy(false); }
   };
 
+  const pendingReceipt=useRef({key:'',id:''});
   const addExpense = async () => {
     const cents = majorToCents(amount);
     if (!tripId || cents === null || cents <= 0 || cents > MAX_MONEY_CENTS) { setMessage('请输入大于 0 的消费金额'); return; }
     setBusy(true); setError('');
     try {
-      const j = await apiJson<{ message?: string; summary?: Summary }>(`/api/v1/expense`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: userId, trip_id: tripId, category, amount_cents: cents, currency: expCurrency, note }) });
+      const key=JSON.stringify([tripId,category,cents,expCurrency,note]);
+      if(key!==pendingReceipt.current.key)pendingReceipt.current={key,id:newRequestId()};
+      const j = await apiJson<{ message?: string; summary?: Summary }>(`/api/v1/expense`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: userId, trip_id: tripId, category, amount_cents: cents, currency: expCurrency, note, request_id:pendingReceipt.current.id }) });
       setMessage(j.summary?.level === 'over' ? '已超出预算，请注意控制消费节奏' : (j.message || '消费已记录'));
+      pendingReceipt.current.key='';
       setAmount(''); setNote('');
       await reload();
     } catch (e) { setError(e instanceof Error ? e.message : '消费记录失败'); }
@@ -77,7 +81,7 @@ export default function BudgetPanel({ userId, tripId }: { userId: string; tripId
   };
 
   const levelMeta: Record<string, { label: string; cls: string }> = {
-    safe: { label: '预算充裕', cls: 'text-emerald-600' },
+    safe: { label: '实付未超预算', cls: 'text-emerald-600' },
     warning: { label: '接近上限', cls: 'text-amber-600' },
     over: { label: '已超预算', cls: 'text-rose-600' },
   };

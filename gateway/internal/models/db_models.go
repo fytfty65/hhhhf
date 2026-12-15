@@ -262,6 +262,7 @@ type SafetyAlert struct {
 
 // ExpenseRecord 实际消费记录（预算管家与行程复盘数据源）
 type ExpenseRecord struct {
+	Covers string `json:"covers,omitempty"` // comma-separated stable estimate IDs
 	ID       string `gorm:"primaryKey" json:"id"`          // UUID
 	UserID   string `gorm:"index" json:"user_id"`          // 归属用户
 	TripID   string `gorm:"index" json:"trip_id"`          // 关联行程
@@ -271,6 +272,28 @@ type ExpenseRecord struct {
 	Currency    string    `gorm:"default:'CNY'" json:"currency"` // 币种
 	Note        string    `json:"note"`                          // 备注
 	CreatedAt   time.Time `json:"created_at"`
+}
+
+// Each estimated line is settled at most once per personal trip ledger.
+type ExpenseLink struct {
+	UserID    string `gorm:"primaryKey"`
+	TripID    string `gorm:"primaryKey"`
+	Item      string `gorm:"primaryKey"`
+	ExpenseID string `gorm:"index"`
+}
+
+type RoomDecision struct {
+	ApplyingUntil int64  `json:"-"`
+	RoomID        string `gorm:"primaryKey" json:"-"`
+	Base          string `json:"base"`
+	Version       int64  `json:"version"`
+	Action        string `json:"action"`
+	Day           int    `json:"day"`
+	Position      int    `json:"index"`
+	Place         string `json:"name"`
+	Minutes       int    `json:"minutes"`
+	Votes         string `json:"-"`
+	Proposer      string `json:"-"`
 }
 
 // PlanVariant 多方案投票：同一房间可保存多套不同风格的行程方案，供成员投票。

@@ -39,6 +39,98 @@ def _cn(text):
     return "零一二三四五六七八九".find(text.replace("两", "二"))
 
 
+_DIGIT = r"[零一二两三四五六七八九十\d]{1,3}"
+_TIME = re.compile(
+    rf"(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?<!\d)({_DIGIT})"
+    rf"(?:点(半|{_DIGIT}分?)?|:(\d{{2}})(?!\d))"
+    r"(?:钟|左右|以后|之后|后|再|才|开始|前不要|前别|前不用|前不想|前不|\s){0,4}"
+    r"(起床|起|出门|出发|游玩|安排|集合|预约|有预约|讲解)"
+)
+_LATE = re.compile(r"(?<!不)晚(?:一?些|一?点儿?|点儿?|些许)?(?:再)?(?:起床|起|出发|出门)|睡到自然醒|睡(?:个)?懒觉|不(?:想|要)?早起|(?:起床|出发|出门).{0,4}晚[点一]")
+_NEXT = re.compile(r"[，,、\s]*(?:然后再|之后再|随后|然后|再|最后)(?:去|到|找|逛|游览)?")
+_MEAL = re.compile(r"(?:附近|另|外|一|个|家|间|找|换|别的|其它|其他|不同的|吃|当地|特色|好吃的|小|点|顿|地道|的|去|到)*(?:饭店|餐馆|餐厅|美食|饭|午餐|午饭|晚饭|晚餐|馆子|小吃)(?:吃饭|吃午饭|吃晚饭|吧)?")
+
+
+def _timings(text, opt, day_at):
+    # Scope 0 is the trip default. A numbered day always overrides it.
+    departures, wakes, deadlines, issues = {}, {}, {}, []
+    prep = number(opt.get("prepMinutes"), 30, 180)
+    if parse_clock(opt.get("departure")) is not None:
+        departures["0"] = parse_clock(opt["departure"])
+    for match in _TIME.finditer(text):
+        period, hour, mins, digits, action = match.groups()
+        # “晚一点起床” is a relative preference, not a 01:00 alarm.
+        if hour == "一" and not period and text[:match.start()].endswith(("早", "晚")):
+            continue
+        h = _cn(hour)
+        m = 30 if mins == "半" else _cn((mins or digits or "").rstrip("分"))
+        if (period in ("下午", "傍晚", "晚上") and 1 <= h < 12) or (period == "中午" and 1 <= h < 5):
+            h += 12
+        if period == "凌晨" and h == 12:
+            h = 0
+        key = str(day_at(match.start()))
+        if not 0 <= h <= 23 or not 0 <= m <= 59:
+            issues.append("请核对时间「" + match[0].strip() + "」")
+            continue
+        clock = h * 60 + m
+        if action in ("集合", "预约", "有预约", "讲解"):
+            day = key if key != "0" else "1"
+            if day in deadlines and deadlines[day] != clock:
+                issues.append(f"第 {day} 天有多个预约，目前只能固定一个时间，请手动核对。")
+            else:
+                deadlines[day] = clock
+            continue
+        if action.startswith("起"):
+            wakes[key] = clock
+            clock += prep
+        if clock >= 1440:
+            issues.append("起床后的准备时间跨到了第二天，请改早一点")
+        if not action.startswith("起") and key in wakes and clock < wakes[key] + prep:
+            issues.append("出发时间早于起床和准备完成时间，请核对。")
+            clock = wakes[key] + prep
+        departures[key] = min(1439, clock)
+    for match in _LATE.finditer(text):
+        departures.setdefault(str(day_at(match.start())), 600)
+    for field, dest in (("dayDepartures", departures), ("appointments", deadlines)):
+        values = opt.get(field)
+        if not isinstance(values, dict):
+            continue
+        for day, value in values.items():
+            if not re.fullmatch(r"[0-9]|1[0-5]", str(day)):
+                continue
+            if value == "":
+                dest.pop(str(day), None)
+            elif isinstance(value, str) and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+                dest[str(day)] = parse_clock(value)
+            if field == "dayDepartures":
+                wakes.pop(str(day), None)
+    return departures, wakes, deadlines, issues
+
+
+def _ordered_stops(text, day_at):
+    orders = {}
+    for match in re.finditer(r"(?<!不)(?:先去|先到|先逛|先游览|第一站(?:去|是|到)?)", text):
+        tail = text[match.end():match.end()+240]
+        terms = []
+        while tail and len(terms) < 10:
+            end = re.search(r"[。，,；;\n、]|(?:然后再|之后再|随后|然后|再去|再到|再找|再逛|最后)", tail)
+            term = tail[:end.start() if end else len(tail)].strip(" 了「」【】")
+            if not 1 <= len(term) <= 40 or term.startswith(("先去", "先到", "第")):
+                break
+            if _MEAL.fullmatch(term) or re.fullmatch(r"(?:另?一?家|附近|当地人).{0,16}(?:菜馆|饭馆|餐厅|饭店|馆子)", term):
+                term = "@food"
+            else:
+                term = re.sub(r"吃(?:饭|午饭|晚饭)$", "", term)
+            terms.append(term)
+            sep = _NEXT.match(tail, end.start()) if end else None
+            if not sep:
+                break
+            tail = tail[sep.end():]
+        if terms and terms[0] not in ("@food", "酒店"):
+            orders.setdefault(str(day_at(match.start()) or 1), []).extend(terms)
+    return orders
+
+
 def read_wishes(prefs):
     opt = options(prefs)
     raw = str(prefs.get("intent") or "")
@@ -46,30 +138,24 @@ def read_wishes(prefs):
     text = text.replace("：", ":")
     stay = opt.get("stay") if isinstance(opt.get("stay"), dict) else {}
     price = re.search(r"(?:一晚|每晚|每间|住宿预算|酒店预算)[^\d，。]{0,6}(\d{2,6})", text)
-    departure = parse_clock(opt.get("departure")) or 0
-    late = re.search(r"(?<!不)晚(?:一?些|一?点|一点儿|点儿|些许)?(?:再)?(?:起床|起|出发|出门)|睡到自然醒|睡(?:个)?懒觉|不(?:想|要)?早起|(?:起床|出发|出门).{0,4}晚[点一]", text)
-    timing = re.search(r"([零一二两三四五六七八九十\d]{1,3})(?:点(半|\d{1,2}分?)?|:(\d{2}))(?:钟|左右|以后|之后|后|再|才|开始|前不|前不要|前别|前不用|前不想|\s){0,4}(起床|起|出门|出发|游玩|安排)", text)
-    if timing and 0 <= _cn(timing[1]) <= 23:
-        mins = 30 if timing[2] == "半" else int((timing[2] or timing[3] or "0").rstrip("分"))
-        departure = _cn(timing[1]) * 60 + min(59, mins) + (30 if timing[4].startswith("起") else 0)
-    elif late and not departure:
-        departure = 600
-    days = [(m.start(), _cn(m[1])) for m in re.finditer(r"第([一二两三四五六七八九十\d]{1,3})天", text)]
+    days = [(m.start(), _cn(m[1])) for m in re.finditer(r"(?:第([一二两三四五六七八九十\d]{1,3})天|每天|每日|全程)", text)]
+
     def day_at(position):
         return next((d for pos, d in reversed(days) if pos < position), 0)
-    # Keep names separate from the generic "找一家饭店" request.
-    orders = {}
-    pattern = (r"(?<!不)(?:先去|先到|先逛|先游览|第一站(?:去|是|到)?)([^。，,；;\n]{2,32}?)"
-               r"(?:(?:[，,、\s]*)(?:然后再|之后再|随后|然后|再)(?:去|到|找|逛|游览)?([^，,。；;\n]{1,40})|(?=[。，,；;\n]|$))")
-    for match in re.finditer(pattern, text):
-        first, after = (s.strip(" 了「」【】") for s in (match[1], match[2] or ""))
-        if not first or first in ("吃饭", "吃早餐", "酒店", "餐厅", "饭店"):
-            continue
-        generic = re.fullmatch(r"(?:附近|另|外|一|个|家|间|找|换|别的|其它|其他|不同的|吃|当地|特色|好吃的|小|点|顿|地道|的|去|到)*(?:饭店|餐馆|餐厅|美食|饭|午餐|午饭|晚饭|晚餐|馆子|小吃)(?:吃饭|吃午饭|吃晚饭|吧)?", after)
-        orders[str(day_at(match.start()) or 1)] = [first, "@food" if generic else re.sub(r"吃(?:饭|午饭|晚饭)$", "", after)]
-    scope = day_at((timing or late).start()) if timing or late else 0
+
+    departures, wakes, deadlines, issues = _timings(text, opt, day_at)
+    orders = _ordered_stops(text, day_at)
+    points = opt.get("meetingPlaces")
+    meetings = {k: str(points.get(k) or "").strip()[:80] for k in deadlines} if isinstance(points, dict) else {}
+    default = next(iter(departures), "0")
+    station = str(opt.get("returnStation") or "").strip()[:80]
+    train = parse_clock(opt.get("returnTime"))
     return {
-        "departure": min(1439, departure), "departure_day": scope,
+        "homebound": {"station": station, "time": train, "buffer": number(opt.get("returnBuffer"), 40, 240)}
+        if station and train is not None else {},
+        "departure": departures.get(default, 0), "departure_day": int(default),
+        "departures": departures, "wakes": wakes, "appointments": deadlines, "issues": issues,
+        "origin": str(opt.get("origin") or "").strip()[:80], "meetings": meetings,
         "orders": orders, "travelers": number(opt.get("travelers"), 1, 30) or 1,
         "pace": opt.get("pace") if opt.get("pace") in ("relaxed", "steady", "deep", "fast") else "",
         "stay": {k: str(stay.get(k) or "")[:80] for k in ("kind", "area", "habit", "address", "needs")},
@@ -136,7 +222,7 @@ def arrange_orders(groups, settings, candidates, banned):
                              and kind(n) != "hotel" and name(n) not in {name(row) for row in picked}
                              and not any(block in name(n) for block in banned)]
                 if term == "@food":
-                    anchor = picked[0] if picked else current[0]
+                    anchor = picked[-1] if picked else current[0]
                     locations = [n for n in locations if dist(anchor, n) <= 10]
                     locations.sort(key=lambda n: dist(anchor, n))
                 else:

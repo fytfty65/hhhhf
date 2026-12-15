@@ -98,6 +98,8 @@ func RegisterRoutes(r *gin.Engine) {
 		// 🚨 新增：HTTP 群聊组队接口 (新建群 & 凭邀请码加群)
 		// ==========================================
 		apiGroup.POST("/room/create", handlers.RoomRateLimitMiddleware(), handlers.CreateRoomHandler)
+		apiGroup.GET("/room/decision", handlers.RoomDecisionHandler)
+		apiGroup.POST("/room/decision", handlers.RoomDecisionHandler)
 		apiGroup.POST("/room/join", handlers.RoomRateLimitMiddleware(), handlers.JoinRoomHandler)
 
 		// ==========================================
@@ -208,6 +210,7 @@ func RegisterRoutes(r *gin.Engine) {
 
 		// AI 代理状态同步路由
 		apiGroup.POST("/agent/sync", handlers.AgentSyncHandler)
+		apiGroup.POST("/planning/journey-preview", handlers.AIRateLimitMiddleware(), handlers.JourneyPreviewHandler)
 
 		// 用户路线反馈（正/负样本），形成持续学习进化闭环
 		apiGroup.POST("/feedback", handlers.SubmitFeedbackHandler)
@@ -275,6 +278,7 @@ func RegisterRoutes(r *gin.Engine) {
 		apiGroup.POST("/expense", handlers.AddExpenseHandler)
 		apiGroup.POST("/expense/ocr", handlers.OCRExpenseHandler)
 		apiGroup.GET("/expenses", handlers.ListExpensesHandler)
+		apiGroup.DELETE("/expense/:id", handlers.RemoveExpenseHandler)
 		apiGroup.GET("/budget/summary", handlers.BudgetSummaryHandler)
 		apiGroup.GET("/budget/review", handlers.BudgetReviewHandler)
 

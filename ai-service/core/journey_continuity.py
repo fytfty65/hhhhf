@@ -147,7 +147,7 @@ def _groups(route, days):
         if not 1 <= day <= days:
             continue
         node = dict(raw, day=day)
-        for key in ("arrival_leg", "stay_note", "schedule_note", "wish_order", "day_path"):
+        for key in ("arrival_leg", "arrival_buffer", "stay_note", "schedule_note", "wish_order", "day_path", "return_leg"):
             node.pop(key, None)
         (hotels if _lodging(node) else stops)[day].append(node)
     return stops, hotels
@@ -206,7 +206,10 @@ def _overnight(last, tomorrow, hotels, pool, previous, radius, settings):
     # Preserve a booked address, otherwise minimise detours across both days.
     stay = settings["stay"]
     if stay["address"] and stay["habit"] == "已订好":
-        return next((n for n in pool if n.get("booked")), None)
+        return next((n for n in pool if n.get("booked") and matches(stay["address"], n)), None)
+    booked = next((n for n in hotels if n.get("booked")), None)
+    if booked:
+        return booked
     candidates = [*hotels, *pool]
     if previous and previous.get("is_hotel"):
         candidates.append(previous)
@@ -239,10 +242,24 @@ def _attach_day_path(stops, routes):
         stops[0]["day_path"] = path
 
 
+def _home_leg(stop, settings, routes):
+    home = settings.get("homebound")
+    if not home:
+        return None
+    leg = _leg(stop, home, settings["modes"], routes, settings["intercity"])
+    deadline = home["time"] - home["buffer"]
+    latest = deadline - leg["minutes"] if leg.get("minutes") else None
+    return dict(leg, station=home["station"], time=_clock(home["time"]), buffer=home["buffer"],
+                latest=_clock(latest) if latest is not None and latest >= 0 else None,
+                cutoff=latest)
+
+
 def _schedule(plan, days, settings, stops, hotels, pool, routes, radius, *,
               start_day=1, end_day=None, previous=None, preserve=False):
     missing, output, gaps = [], [], []
-    ready = 480 if start_day > 1 else 0
+    if start_day == 1 and settings.get("origin"):
+        previous = settings.get("origin_stop") or {"name": settings["origin"]}
+    ready = 480 if start_day > 1 or previous else 0
     if previous:
         clocks = CLOCK.findall(str(previous.get("time") or ""))
         if clocks:
@@ -257,35 +274,62 @@ def _schedule(plan, days, settings, stops, hotels, pool, routes, radius, *,
             previous, ready = None, 480
             continue
         date = trip_date(settings["start_date"], day)
-        departure = settings["departure"] if settings["departure_day"] in (0, day) else 0
-        departure = max(departure, int(items[0].get("earliest_start") or 0))
+        departures = settings["departures"]
+        departure = departures.get(str(day), departures.get("0", 0))
+        meeting = settings["appointments"].get(str(day))
+        destination = settings["meetings"].get(str(day))
+        appointment = next((n for n in items if n.get("appointment") is not None), None)
+        if appointment is None and meeting is not None and destination:
+            appointment = next((n for n in items if matches(destination, n)), None)
+            if appointment:
+                appointment["appointment"] = meeting
+        if appointment is not None:
+            meeting = appointment["appointment"]
+        if preserve and items[0].get("departure_override") is not None:
+            departure = int(items[0]["departure_override"])
+        else:
+            departure = max(departure, int(items[0].get("earliest_start") or 0))
         ready = max(ready, departure)
         requested = any(n.get("requested_order") for n in items)
         gap = items[0].get("wish_gap")
-        if not requested and not preserve:
+        if not requested and not preserve and appointment is None:
             items = _lunch_on_arrival(items, previous, ready, modes, routes, settings["intercity"])
         scheduled, deferred, unverified = [], [], []
         last_meal_end = None
         uncertain = False
         leg = None
-        for item in items:
+        delay = settings.get("delay") if day == start_day else None
+        for position, item in enumerate(items):
             planned, duration, action = _visit(item)
+            if delay and position < delay["index"]:
+                # These visits already happened. Keep their clocks and only recalculate the onward leg.
+                scheduled.append(item)
+                ready = planned + duration + int(item.get("free_minutes") or 0)
+                if action == "用餐":
+                    last_meal_end = ready
+                continue
+            if delay and position == delay["index"]:
+                planned += delay["minutes"]
+            if settings.get("retime") == day and action != "用餐":
+                planned = 0
             if item.get("requested_order") and not preserve:
                 planned = 0
-            start = planned
+            fixed = item.get("appointment")
+            start = planned if fixed is None else fixed
             transfer = None
             earliest = ready
             if scheduled:
                 transfer = _leg(scheduled[-1], item, modes, routes, settings["intercity"])
                 earliest += transfer.get("minutes") or 0
-            elif day > 1:
+            elif day > 1 or previous:
                 # When a closed first stop is deferred the destination changes too.
                 # Always recompute from last night's actual endpoint, not the skipped stop.
                 incoming = _leg(previous, item, modes, routes, settings["intercity"])
                 incoming.update(origin=_name(previous) if previous else "上一晚住处待确认",
+                                origin_point=list(_point(previous)) if _point(previous) else None,
                                 from_hotel=bool(previous and previous.get("is_hotel")))
                 if incoming.get("minutes"):
-                    depart = max(ready, start - incoming["minutes"] - 15)
+                    depart = max(ready, start - incoming["minutes"] - (15 if fixed is None else 30))
                     arrival = depart + incoming["minutes"]
                     if depart < 720 and arrival > 870:
                         incoming["lunch_break"] = True
@@ -294,6 +338,13 @@ def _schedule(plan, days, settings, stops, hotels, pool, routes, radius, *,
                     earliest = arrival + 15
                 if not leg:
                     leg = incoming
+            if fixed is not None:
+                item["arrival_buffer"] = fixed - 15 - earliest
+                if ((transfer and not transfer.get("minutes")) or
+                        (not scheduled and (day > 1 or previous) and not incoming.get("minutes"))):
+                    item.pop("arrival_buffer", None)
+                    deferred.append(_name(item))
+                    continue
             start = max(start or (departure or 510), earliest)
             if item.get("requested_order") and action == "用餐" and len(scheduled) > 0:
                 start = max(690, start)
@@ -306,7 +357,13 @@ def _schedule(plan, days, settings, stops, hotels, pool, routes, radius, *,
                     continue
             windows = opening_intervals(item.get("open_time"), date.weekday() if date else None)
             limit = min(1290, settings["return_by"] or 1290) if day == days else 1290
+            home = _home_leg(item, settings, routes) if day == days else None
+            if home and home["cutoff"] is not None and fixed is None:
+                limit = min(limit, home["cutoff"] - int(item.get("free_minutes") or 0))
             window = next((w for w in windows if max(start, w[0]) + duration <= w[1]), None)
+            if fixed is not None and (start != fixed or item["arrival_buffer"] < 0 or window and window[0] > fixed):
+                deferred.append(_name(item))
+                continue
             if windows and not window:
                 deferred.append(_name(item))
                 continue
@@ -320,10 +377,16 @@ def _schedule(plan, days, settings, stops, hotels, pool, routes, radius, *,
             if start + duration > limit:
                 deferred.append(_name(item))
                 continue
+            # Do not let an optional stop silently displace an already scheduled booking.
+            if appointment and items.index(item) < items.index(appointment) and not preserve:
+                next_leg = _leg(item, appointment, modes, routes, settings["intercity"])
+                if start + duration + (next_leg.get("minutes") or 0) > meeting - 15:
+                    deferred.append(_name(item))
+                    continue
             if transfer:
                 _outgoing(scheduled[-1], transfer)
                 uncertain |= not transfer.get("minutes")
-            elif day > 1:
+            elif day > 1 or previous:
                 leg = incoming
                 uncertain |= not leg.get("minutes")
             ready = start + duration
@@ -339,6 +402,10 @@ def _schedule(plan, days, settings, stops, hotels, pool, routes, radius, *,
             scheduled[0]["time"] = f"Day {day} | 当天安排待调整"
             ready = 0
         first, last = scheduled[0], scheduled[-1]
+        if delay and delay["index"] > 0 and delay.get("arrival"):
+            leg = delay["arrival"]
+        if leg and day > 1 and previous and not leg.get("from_hotel"):
+            leg["from_last_stop"] = True
         if leg:
             first["arrival_leg"] = leg
         if departure:
@@ -346,8 +413,31 @@ def _schedule(plan, days, settings, stops, hotels, pool, routes, radius, *,
         if date:
             first["trip_date"] = date.isoformat()
         notes = []
+        if day == days and settings.get("homebound"):
+            home = _home_leg(last, settings, routes)
+            last["return_leg"] = home
+            if home["cutoff"] is None:
+                notes.append("返程地点或路程未核实，请先确认到站时间。")
+            elif not ready or ready > home["cutoff"]:
+                home["conflict"] = True
+                notes.append("当前安排可能赶不上返程，请提前结束或改签。")
+            elif home["source"] != "route":
+                notes.append("返程路程为估算，请核实接驳与班次。")
+        if day == 1 and settings.get("homebound"):
+            first["trip_return"] = settings["homebound"]
+        if day == 1:
+            notes.extend(settings.get("issues", []))
+            if settings.get("origin") and not _point(previous):
+                notes.append("未核实出发地，首段时间待确认。")
         if gap:
             notes.append(gap)
+        if meeting is not None:
+            if not appointment:
+                notes.append(f"{_clock(meeting)} 有预约，集合地点待核实，尚未计入路程。")
+            elif appointment not in scheduled or not ready:
+                notes.append(f"无法按时到达{_name(appointment)}的 {_clock(meeting)} 预约，请调整行程。")
+            else:
+                notes.append(f"{_name(appointment)} {_clock(meeting)} 预约，请在 {_clock(meeting-15)} 前到场。")
         if requested:
             failed = [n for n in items if n.get("requested_order") and (n not in scheduled or not ready)]
             if failed:
@@ -390,12 +480,12 @@ def _schedule(plan, days, settings, stops, hotels, pool, routes, radius, *,
                 hotel = _hotel_node(chosen, day, same_night)
                 transfer = _leg(last, hotel, modes, routes)
                 _outgoing(last, transfer)
-                ready = max(18 * 60, ready + transfer["minutes"]) if ready else 0
+                ready = max(18 * 60, ready + (transfer.get("minutes") or 0)) if ready and transfer.get("minutes") else 0
                 checkin = _clock(ready) if 0 < ready < 1440 else "时间待确认"
                 hotel["time"] = f"Day {day} | {checkin} 入住"
                 again = previous and previous.get("is_hotel") and _point(previous) == _point(hotel) and _name(previous) == _name(hotel)
                 hotel["stay_note"] = ("建议续住" if again else "建议入住") + " · 房价和余房需向酒店确认，尚未预订"
-                if chosen.get("booked"):
+                if chosen.get("booked") and (same_night or settings["stay"]["habit"] == "已订好"):
                     hotel["booked"] = True
                     hotel["stay_note"] = "你已安排的住处 · 请核对地址"
                 if settings["stay"]["needs"]:
@@ -444,20 +534,34 @@ async def finish_itinerary(plan, days, prefs, hotels, toolbox, city, excluded=()
     pool.extend(n for entries in existing.values() for n in entries)
     places = [p for p in places if isinstance(p, Mapping) and _point(p)]
     places.extend(n for entries in stops.values() for n in entries if _point(n))
-    orders = list(settings["orders"].values())[:14]
+    orders = list(settings["orders"].values())[:15]
     names = {term for pair in orders for term in pair if term and term != "@food"
              and not any(matches(term, node) for node in places)}
+    origin = settings["origin"]
+    home = settings["homebound"]
+    station = home.get("station")
+    if station:
+        names.add(station)
+    if origin:
+        names.add(origin)
+    names.update(n for n in settings["meetings"].values() if n and not any(term in n for term in banned))
     stay = settings["stay"]
     booked = stay["address"] if stay["habit"] == "已订好" else ""
     if booked:
         names.add(booked)
     if names and hasattr(toolbox, "get_dynamic_pois"):
         results = await _lookups({term: toolbox.get_dynamic_pois(city, term, limit=8, play_worthy=False)
-                                  for term in sorted(names)}, 5)
+                                  for term in sorted(names, key=lambda t: (t not in (origin, booked, station), t))[:24]}, 5)
         for term, rows in results.items():
+            if term == station:
+                exact = [n for n in rows or [] if isinstance(n, Mapping) and _point(n) and _name(n) == term]
+                if len({_point(n) for n in exact}) == 1:
+                    home["lnglat"] = list(_point(exact[0]))
             for n in rows or []:
                 if not isinstance(n, Mapping) or not _point(n) or not matches(term, n):
                     continue
+                if term == origin and "origin_stop" not in settings:
+                    settings["origin_stop"] = {"name": _name(n), "lnglat": list(_point(n))}
                 if term == booked:
                     if acceptable(n):
                         pool.insert(0, dict(n, booked=True))
@@ -466,7 +570,7 @@ async def finish_itinerary(plan, days, prefs, hotels, toolbox, city, excluded=()
                     places.append(n)
     if hasattr(toolbox, "get_nearby_pois"):
         queries = {}
-        for first, then in orders:
+        for first, then in (pair for order in orders for pair in zip(order, order[1:])):
             if then != "@food":
                 continue
             anchor = next((p for p in places if matches(first, p)), None)
@@ -477,6 +581,17 @@ async def finish_itinerary(plan, days, prefs, hotels, toolbox, city, excluded=()
         food = await _lookups(queries, 5)
         places.extend(n for rows in food.values() for n in rows or [] if isinstance(n, Mapping) and _point(n))
     arrange_orders(groups, settings, places, banned)
+    for _, day_stops, _ in groups:
+        for key, location in settings["meetings"].items():
+            entries = day_stops.get(int(key))
+            if not location or not entries or any(matches(location, n) for n in entries):
+                continue
+            found = next((p for p in places if matches(location, p) and not _lodging(p)
+                          and not any(term in _name(p) for term in banned)), None)
+            if found:
+                position = next((i for i, n in enumerate(entries) if not n.get("requested_order")
+                                 and _visit(n)[0] >= settings["appointments"][key]), len(entries))
+                entries.insert(position, as_stop(found, int(key)))
     centers = set()
     if not settings["own_stay"] and not booked:
         for day in range(1, days):
@@ -494,6 +609,12 @@ async def finish_itinerary(plan, days, prefs, hotels, toolbox, city, excluded=()
     # Give the road service priority on the overnight transitions. All alternatives
     # share these results. A missed deadline falls back to an explicitly labelled estimate.
     pairs = set()
+    if home and _point(home):
+        for item in stops[days][-5:]:
+            if _point(item):
+                pairs.add((_point(item), _point(home)))
+    if settings.get("origin_stop") and stops[1] and _point(stops[1][0]):
+        pairs.add((_point(settings["origin_stop"]), _point(stops[1][0])))
     for day in range(1, days):
         if not stops[day] or not stops[day + 1]:
             continue
@@ -504,9 +625,9 @@ async def finish_itinerary(plan, days, prefs, hotels, toolbox, city, excluded=()
         if a and b and a != b:
             pairs.add((a, b))
     # Prioritise overnight and explicitly ordered legs, with a bounded routing budget.
-    for entries in stops.values():
+    for d, entries in stops.items():
         for a, b in zip(entries, entries[1:]):
-            if len(pairs) < 22 and (a.get("requested_order") or b.get("requested_order")) and _point(a) and _point(b):
+            if len(pairs) < 22 and (a.get("requested_order") or b.get("requested_order") or str(d) in settings["appointments"]) and _point(a) and _point(b):
                 pairs.add((_point(a), _point(b)))
     routes = {}
     if pairs and hasattr(toolbox, "get_travel_options"):

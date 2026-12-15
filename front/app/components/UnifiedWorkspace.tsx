@@ -2,6 +2,7 @@
 
 import JourneySeasonSelect from './JourneySeasonSelect';
 import JourneyPlanner from './JourneyPlanner';
+import { newRequestId } from '../lib/apiClient';
 import { journeyDays } from '../lib/journeyPlanner';
 import PlanningStudio from './PlanningStudio';
 import { journeyFields } from '../lib/journeyTools';
@@ -440,6 +441,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
   const [showPoster, setShowPoster] = useState(false);
   const [showDiary, setShowDiary] = useState(false);
   const [showBudget, setShowBudget] = useState(false);
+  const [decisionBase,setDecisionBase] = useState('');
   const [showExpenseReport, setShowExpenseReport] = useState(false);
   const [showSatisfaction, setShowSatisfaction] = useState(false);
   // 旅中执行面板回报的“今天”是哪一天：复盘入口（日记）据此先展示当天。
@@ -1223,7 +1225,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
                 finalRouteRef.current = mapped;
                 setRouteFinalTick((tick) => tick + 1);
                 // 房主把这份方案同步给房间里的其他成员（成员端不再重复调用 AI）。
-                if (!isSharedPlan && isHost) onBroadcastPlan?.(fd);
+                const base = isSharedPlan ? fd.decision_base : isHost ? newRequestId() : '';
+                setDecisionBase(base||'');
+                if (!isSharedPlan && isHost) onBroadcastPlan?.({...fd,decision_base:base});
               }
               // 带回了 final_route 但没有路线：同样是"没拿到新方案"，不能停在等待态。
               if (fr.length === 0 && scopedPlanRef.current) {
@@ -1890,6 +1894,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
       const confirmed = confirmPayload?.data || confirmPayload;
       const nextRoutes = Array.isArray(confirmed?.route) ? confirmed.route : [...dynamicRoutes];
       setRealPath([]);
+      setDecisionBase('');
       setDynamicRoutes(nextRoutes);
       setReplanProposal(null);
       setApiError(`应急替代节点已由服务端确认并保存，保留 ${confirmed?.preserved_nodes ?? Math.max(0, dynamicRoutes.length - affected.length)} 个未受影响节点`);
@@ -2052,6 +2057,7 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
     const v = planVariants.find((x: any) => x.id === id);
     if (v && Array.isArray(v.nodes) && v.nodes.length > 0) {
       setRealPath([]);
+      setDecisionBase('');
       setDynamicRoutes(v.nodes);
       setActivePlanId(id);
       setActiveDayIndex(0);
@@ -2109,8 +2115,9 @@ export default function UnifiedWorkspace({ mode, role, roomCode, roomMembers, cu
         members={roomMembers} roomCode={roomCode} connected={roomConnection === 'connected'} comments={roomComments} onComment={onNodeComment ? (name, text, day) => onNodeComment(name, day || 1, text) : undefined}
         onSave={handleSaveTrip} onShare={() => setShowPoster(true)} onBudget={() => { if (savedTripRef.current) setShowBudget(true); else void persistTripRoutes(dynamicRoutes).then(ok => { if (ok) setShowBudget(true); }); }} onBack={onBack}
         onTools={() => setShowPlannerTools(true)} onReset={handleResetIntent} onSwap={handleSinglePoiSwap}
-        onEdit={changeJourney} canUndo={!!undoRoute} editMessage={editMessage} dismissEdit={()=>setEditMessage('')}
-        checkKey={currentUser.id+':'+planningResourceId}
+        draft={studioDraft} intent={userIntent} onEdit={changeJourney} canUndo={!!undoRoute} editMessage={editMessage} dismissEdit={()=>setEditMessage('')}
+        tripId={savedTripId} accountOpen={showBudget} decisionBase={decisionBase} host={isHost}
+        visitedKeys={visitedNodes} checkKey={currentUser.id+':'+planningResourceId}
         onVisited={name => { const poi = currentDayRoutes.find((r: any) => r.name === name); if (poi) void handleNodeVisited(poi); }}
         visited={new Set(currentDayRoutes.filter((r: any) => visitedNodes.includes(`${r.day || 1}:${r.name}`)).map((r: any) => r.name))}
         error={apiError} busy={pendingScope != null || swappingDay != null}
