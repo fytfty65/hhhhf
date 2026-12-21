@@ -2760,6 +2760,19 @@ async def run_negotiate(msg: GatewayMessage):
 
     intent_str = str(user_prefs.get("intent") or "")
 
+    # 结构化 destinations 优先：Android/Web 都会显式下发目的地，比从诉求文本里猜更可靠。
+    # 实测事故（2026-12-21）：intent 里新增的"去程交通"被正则 `(?:去|到|...)` 当成
+    # "去 + 程交通"，目标城市变成"程交通"，高德检索失败后落到北京底稿 ——
+    # 用户的成都行程里排出了房山世界地质公园、柳青餐厅等北京 POI。
+    structured_destinations = []
+    _current_request = payload.get("current_request")
+    if isinstance(_current_request, dict):
+        _raw_destinations = _current_request.get("destinations")
+        if isinstance(_raw_destinations, list):
+            structured_destinations = [
+                str(item).strip() for item in _raw_destinations if str(item).strip()
+            ]
+
     room_members = user_prefs.get("room_members", [])
     if not isinstance(room_members, list) or len(room_members) == 0:
         room_members = [{"id": msg.user_id, "name": "旅行发起人", "role": role, "intent": intent_str}]
@@ -2849,10 +2862,12 @@ async def run_negotiate(msg: GatewayMessage):
         target_daily_count = {"relaxed": 3, "steady": 4, "deep": 5, "fast": 6}[wishes["pace"]]
 
     # 3. 城市识别与锁定
-    candidate_city = ""
+    # 结构化目的地优先；没有才退回文本规则。
+    candidate_city = structured_destinations[0] if structured_destinations else ""
     city_patterns = [
         r'(?:保持在|锁死|在|去|到|前往|抵达|想?[去在到])([一-龥]{2,6})(?:不变|玩|游玩|旅游|旅行|逛|耍|转转|待|呆|深度|周边|的)',
-        r'(?:去|到|前往|想去|目的地是?|帮我规划?)([一-龥]{2,6})',  
+        # 目的动词后必须紧跟标点/空白/结尾：否则"去程交通"会被截成"去 程交通"。
+        r'(?:去|到|前往|想去|目的地是?|帮我规划?)([一-龥]{2,6})(?=[，,。；;！!？?\s]|$)',
         r'^([一-龥]{2,6})(?:旅游|攻略|路书|行程)'
     ]
     common_cities = [
@@ -2867,7 +2882,7 @@ async def run_negotiate(msg: GatewayMessage):
 
     all_inputs_to_check = [intent_str] + list(reversed(history_sequence))
 
-    for text in all_inputs_to_check:
+    for text in ([] if candidate_city else all_inputs_to_check):
         if not text:
             continue
         c_text = str(text).strip('。，！!?,. \n\t')
@@ -2876,6 +2891,12 @@ async def run_negotiate(msg: GatewayMessage):
         confirmed = re.match(r"本次确认目的地[：:]\s*([^，,\n]{1,80})[，,]\s*计划游玩", c_text)
         if confirmed and confirmed.group(1).strip():
             candidate_city = confirmed.group(1).strip()
+            break
+
+        # Android 的诉求固定以「目的地：成都；…」开头，这是最明确的信号，先于其它规则。
+        explicit_destination = re.match(r"目的地[：:]\s*([一-龥]{2,8})", c_text)
+        if explicit_destination:
+            candidate_city = explicit_destination.group(1)
             break
         if (2 <= len(c_text) <= 6
                 and not re.search(r"[一二两三四五六七八九十\d]+[天日]|^(?:想去|去|前往)", c_text)
